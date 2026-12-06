@@ -1,0 +1,13 @@
+[package]
+name = "router-workbench-desktop"
+version = "0.1.0"
+edition = "2021"
+
+[target.'cfg(windows)'.dependencies]
+axum = "0.8"
+router-workbench = { path = "../core" }
+tauri = "2"
+tokio = { version = "1", features = ["net"] }
+
+[target.'cfg(windows)'.build-dependencies]
+tauri-build = "2"

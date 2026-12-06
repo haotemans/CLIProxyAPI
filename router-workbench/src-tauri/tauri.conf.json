@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "CLIProxy Router Workbench",
+  "version": "0.1.0",
+  "identifier": "io.haotemans.cliproxy-workbench",
+  "build": { "beforeBuildCommand": "npm run build", "beforeDevCommand": "npm run build", "frontendDist": "../dist" },
+  "app": { "windows": [], "security": { "capabilities": [] } },
+  "bundle": { "active": true, "targets": ["nsis"], "icon": ["icons/icon.ico"], "resources": { "../dist/": "web/" } }
+}

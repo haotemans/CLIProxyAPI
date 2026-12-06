@@ -1,0 +1,11 @@
+:root{font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;background:#f2f5f4;color:#172824}
+*{box-sizing:border-box}main{max-width:1060px;margin:auto;padding:40px 22px 60px}
+header{display:flex;align-items:end;justify-content:space-between;gap:20px}small{color:#356155;font-weight:700;letter-spacing:.14em}
+h1{font-size:clamp(30px,5vw,48px);line-height:1.12;margin:.3em 0}h2{font-size:21px;margin:0 0 10px}h2 span{color:#356155;font-size:15px}
+p{margin:6px 0 15px;color:#40554e}.notice{min-height:2.2em;margin:18px 0 10px}
+section{background:#fff;border:1px solid #d8e1dd;border-radius:14px;padding:20px;margin:14px 0}
+label{display:inline-grid;gap:4px;margin:5px 12px 8px 0}input,select,button{border:1px solid #8ba49b;border-radius:7px;font:inherit;padding:7px 10px;max-width:100%;background:#fff;color:inherit}
+button{background:#15574a;color:#fff;font-weight:600;cursor:pointer}button:disabled{background:#e4eae7;color:#51655d;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #8eb9aa;outline-offset:2px}
+form{display:flex;align-items:end;flex-wrap:wrap;gap:4px 10px}form button{margin:5px 0 8px}.table{overflow-x:auto}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid #e3e9e6;overflow-wrap:anywhere}
+.routes{padding:0;list-style:none}.routes li{padding:6px 0}.routes b{font-size:.8em;color:#356155;margin-left:8px}
