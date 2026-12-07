@@ -26,7 +26,7 @@ const server = createServer(async (request, response) => {
       if (!file) { response.writeHead(404).end(); return; }
       const type = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html';
       response.writeHead(200, { 'content-type': `${type}; charset=utf-8` });
-      response.end(await readFile(new URL(`../ui/${file}`, import.meta.url)));
+      response.end(await readFile(new URL(`../ui/dist/${file}`, import.meta.url)));
       return;
     }
     assert.equal(request.headers.authorization, 'Bearer ui-test-management');
@@ -36,6 +36,7 @@ const server = createServer(async (request, response) => {
     calls.push({ method: request.method, path, body });
     response.setHeader('content-type', 'application/json');
     if (path === '/api/v1/accounts') { response.end(JSON.stringify({ accounts })); return; }
+    if (path === '/api/v1/capabilities') { response.end(JSON.stringify({ protocols: ['openai', 'anthropic', 'gemini'], streaming: true, oauth_proxy: false, websocket: false, cross_protocol_translation: false })); return; }
     if (path.startsWith('/api/v1/usage/')) { response.end(JSON.stringify(summary)); return; }
     if (path === '/api/v1/oauth/codex' && request.method === 'POST') {
       const id = `session-${sessions.size}`;
@@ -79,25 +80,24 @@ try {
   assert.equal(await page.locator('.skip-link').evaluate((element) => element === document.activeElement), true);
   await page.locator('#management-key').fill('ui-test-management');
   await page.locator('#login-form button').click();
-  await page.getByRole('rowheader', { name: /Existing subscription/ }).waitFor();
+  await page.getByRole('heading', { name: 'Existing subscription' }).waitFor();
   assert.equal(await page.getByRole('button', { name: '重新授权', exact: true }).count(), 1);
   assert.equal(await page.locator('#account-count').textContent(), '3');
   await screenshot('accounts-desktop');
   await page.locator('#search').fill('example.com');
-  assert.equal(await page.locator('#accounts-body tr').count(), 1);
+  assert.equal(await page.locator('#accounts-body article').count(), 1);
   await page.locator('#search').fill('');
   await page.locator('#state-filter').selectOption('disabled');
-  assert.equal(await page.locator('#accounts-body tr').count(), 1);
+  assert.equal(await page.locator('#accounts-body article').count(), 1);
   await page.locator('#state-filter').selectOption('');
   await page.locator('#protocol-filter').selectOption('anthropic');
-  assert.equal(await page.locator('#accounts-body tr').count(), 1);
+  assert.equal(await page.locator('#accounts-body article').count(), 1);
   await page.locator('#protocol-filter').selectOption('');
   await page.setViewportSize({ width: 375, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   const navBounds = await page.locator('nav button').evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
   assert.equal(navBounds[0], navBounds[1]);
   await screenshot('accounts-mobile');
-  await page.locator('#accounts-view .table-scroll').evaluate((element) => { element.scrollLeft = element.scrollWidth; });
   assert.equal(await page.locator('#accounts-body button').first().isVisible(), true);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('[data-view="usage"]').click();
@@ -111,6 +111,12 @@ try {
   assert.equal(await page.locator('#usage-body tr').count(), 2);
   assert.match(await page.locator('#usage-body').textContent(), /未知/);
   await screenshot('usage-desktop');
+  await page.locator('[data-view="proxy"]').click();
+  await page.locator('#proxy-view').waitFor();
+  assert.equal(await page.locator('#proxy-base').inputValue(), `http://127.0.0.1:${server.address().port}/v1`);
+  assert.match(await page.locator('#proxy-view').textContent(), /CPA_PROXY_KEY/);
+  assert.match(await page.locator('#proxy-view').textContent(), /迁移中/);
+  await screenshot('proxy-desktop');
   await page.locator('[data-view="accounts"]').click();
 
   await page.locator('#login-codex').click();
@@ -130,9 +136,9 @@ try {
   await page.locator('#oauth-submit').click();
   await page.locator('#oauth-status').filter({ hasText: '授权成功' }).waitFor();
   await page.locator('#oauth-close').click();
-  await page.getByRole('rowheader', { name: /New browser subscription/ }).waitFor();
+  await page.getByRole('heading', { name: 'New browser subscription' }).waitFor();
 
-  await page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: /Existing subscription/ }) }).getByRole('button', { name: '重新授权' }).click();
+  await page.locator('.account-card').filter({ has: page.getByRole('heading', { name: 'Existing subscription', exact: true }) }).getByRole('button', { name: '重新授权', exact: true }).click();
   assert.equal(await page.locator('#oauth-name').inputValue(), 'Existing subscription');
   await page.locator('#oauth-start').click();
   await page.locator('#oauth-link-panel').waitFor();

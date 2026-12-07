@@ -158,14 +158,14 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/",
-            get(|| async { Html(include_str!("../../../rust/ui/index.html")) }),
+            get(|| async { Html(include_str!("../../../rust/ui/dist/index.html")) }),
         )
         .route(
             "/app.js",
             get(|| async {
                 (
                     [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    include_str!("../../../rust/ui/app.js"),
+                    include_str!("../../../rust/ui/dist/app.js"),
                 )
             }),
         )
@@ -174,7 +174,7 @@ pub fn router(state: AppState) -> Router {
             get(|| async {
                 (
                     [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-                    include_str!("../../../rust/ui/app.css"),
+                    include_str!("../../../rust/ui/dist/app.css"),
                 )
             }),
         )
@@ -186,7 +186,11 @@ pub fn router(state: AppState) -> Router {
 }
 
 async fn response_headers(request: Request, next: Next) -> Response {
+    let static_asset = matches!(request.uri().path(), "/" | "/app.js" | "/app.css");
     let mut response = next.run(request).await;
+    if static_asset {
+        response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    }
     for (name, value) in [
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),

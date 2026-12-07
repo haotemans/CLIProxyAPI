@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "io.cliproxy.account-center",
   "build": {
-    "frontendDist": "../../rust/ui"
+    "frontendDist": "../../rust/ui/dist"
   },
   "app": {
     "windows": [],

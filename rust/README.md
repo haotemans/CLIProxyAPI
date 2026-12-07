@@ -43,6 +43,23 @@ placeholders are provided.
 
 ## Build in GitHub Actions
 
+The shared frontend uses React 19, TypeScript, and Vite with Lucide icons. React
+owns the account cards, API-key/import forms, native OAuth dialogs, usage tables,
+and API proxy connection page. No legacy DOM script is loaded. The proxy page
+reports actual backend capabilities; it never executes sample requests.
+
+CI first runs `npm ci` and `npm run build` in `rust/ui`, including strict
+TypeScript checking. Browser regression tests serve the production `dist/`
+bundle. The `account-center-web` artifact is then downloaded by every backend
+and desktop build: Axum embeds `dist/index.html`, `app.js`, and `app.css`, while
+Tauri uses the same in-process server. These binaries need no Node.js at runtime.
+Generated files and `node_modules` are ignored. Download the build artifact for
+a standalone Web preview; do not compile Rust against the unbuilt source tree.
+
+For optional frontend development, `npm run dev` in `rust/ui` starts Vite on
+loopback and forwards management and proxy routes to the Rust service at
+`127.0.0.1:8318`. Compilation and regression verification remain in GitHub Actions.
+
 Push a Rust change or manually run `Rust Web and Desktop`. It resolves a single
 dependency lockfile and shares it across Linux, Windows, and macOS build jobs.
 Formatting, Clippy, backend tests, release backend builds, Tauri builds, and shared

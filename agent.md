@@ -13,7 +13,7 @@
 - `crates/core/`: configuration, accounts, encrypted credentials, SQLite accounting, payload rules, and shared domain logic; no Tauri dependency.
 - `crates/server/`: Axum APIs, authentication, native protocol transports, and standalone server; never launches Go.
 - `crates/desktop/`: Tauri host using the same core/service and UI, plus future native CLI switching and instance management.
-- `rust/ui/`: shared Web/desktop management UI.
+- `rust/ui/`: shared Web/desktop React + TypeScript + Vite UI. Keep state and rendering in React components, with a typed API layer. Build its ignored `dist/` in CI before compiling either Rust binary; Axum embeds these artifacts and Tauri uses the same service.
 - `rust/README.md`: honest compatibility matrix, configuration, and operational instructions.
 - Provider adapters must declare supported credential kinds and protocols. Imported OAuth tokens are not generic API keys.
 - Preserve the canonical reasoning representation followed by per-provider translation.

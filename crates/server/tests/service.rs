@@ -13,6 +13,30 @@ use tower::ServiceExt;
 const MANAGEMENT: &str = "management-test-secret";
 const PROXY: &str = "proxy-test-secret";
 
+#[tokio::test]
+async fn built_frontend_is_embedded_without_exposing_sources_or_api_fallbacks() {
+    let app = router(state().await);
+    for (path, content_type) in [("/", "text/html"), ("/app.js", "text/javascript"), ("/app.css", "text/css")] {
+        let response = app.clone().oneshot(request("GET", path, None, Value::Null)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.headers()["content-type"].to_str().unwrap().starts_with(content_type));
+        assert_eq!(response.headers()["cache-control"], "no-cache");
+        assert!(response.headers()["content-security-policy"].to_str().unwrap().contains("script-src 'self'"));
+        let bytes = to_bytes(response.into_body(), 4 * 1024 * 1024).await.unwrap();
+        assert!(!bytes.is_empty());
+        if path == "/" {
+            let html = std::str::from_utf8(&bytes).unwrap();
+            assert!(html.contains("/app.js"));
+            assert!(html.contains("/app.css"));
+            assert!(html.contains("id=\"root\""));
+        }
+    }
+    for path in ["/src/main.tsx", "/app.js.map", "/api/v1/missing", "/v1/missing"] {
+        let response = app.clone().oneshot(request("GET", path, Some(MANAGEMENT), Value::Null)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
 async fn state() -> AppState {
     AppState::new(
         Database::open(":memory:").await.unwrap(),

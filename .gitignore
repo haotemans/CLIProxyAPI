@@ -2,6 +2,8 @@
 /target/
 rust/ui-tests/node_modules/
 rust/ui-tests/screenshots/
+rust/ui/node_modules/
+rust/ui/dist/
 /.tools/
 /rust/config.toml
 *.sqlite
