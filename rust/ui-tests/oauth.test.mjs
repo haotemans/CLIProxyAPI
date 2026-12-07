@@ -7,6 +7,11 @@ import { chromium } from 'playwright';
 const accounts = [{ id: 'existing', name: 'Existing subscription', protocol: 'openai', credential_kind: 'codex_oauth', base_url: 'https://chatgpt.com/backend-api/codex', models: [], enabled: true, note: '', codex: { email: 'test@example.com', plan_type: 'plus' } }];
 const sessions = new Map();
 const calls = [];
+let holdStart = false;
+let startReceived;
+let releaseStart;
+const startWaiting = new Promise((resolve) => { startReceived = resolve; });
+const startRelease = new Promise((resolve) => { releaseStart = resolve; });
 const summary = { rows: [], totals: { requests: 0, unmetered_requests: 0, total_tokens: null } };
 const server = createServer(async (request, response) => {
   try {
@@ -31,6 +36,7 @@ const server = createServer(async (request, response) => {
       const id = `session-${sessions.size}`;
       const value = { id, status: 'pending', expires_at: Date.now() + 600000, target: body.account_id, name: body.name };
       sessions.set(id, value);
+      if (holdStart) { startReceived(); await startRelease; }
       response.writeHead(201).end(JSON.stringify({ ...value, authorization_url: `https://auth.openai.com/oauth/authorize?state=${id}`, redirect_uri: 'http://localhost:1455/auth/callback' }));
       return;
     }
@@ -93,6 +99,24 @@ try {
   await page.locator('#oauth-dialog').waitFor({ state: 'hidden' });
   assert.equal(sessions.get('session-1').status, 'cancelled');
   assert.equal(accounts.length, 2);
+  const delayedId = `session-${sessions.size}`;
+  holdStart = true;
+  await page.locator('#login-codex').click();
+  await page.locator('#oauth-name').fill('Delayed login');
+  await page.locator('#oauth-start').click();
+  await startWaiting;
+  await page.locator('#oauth-close').click();
+  await page.locator('#oauth-dialog').waitFor({ state: 'hidden' });
+  await page.locator('#login-codex').click();
+  await page.locator('#oauth-name').fill('Current login');
+  const delayedCancelled = page.waitForResponse((response) => response.request().method() === 'DELETE' && response.url().endsWith(`/oauth/codex/${delayedId}`));
+  releaseStart();
+  await delayedCancelled;
+  assert.equal(sessions.get(delayedId).status, 'cancelled');
+  assert.equal(await page.locator('#oauth-name').inputValue(), 'Current login');
+  assert.equal(await page.locator('#oauth-link-panel').isVisible(), false);
+  assert.equal(await page.locator('#oauth-settings').isDisabled(), false);
+  await page.locator('#oauth-close').click();
   assert.equal(calls.filter((call) => call.path.includes('/quota') || call.path.includes('/refresh')).length, 0);
   assert.deepEqual(errors, []);
   console.log('OAuth UI passed: existing OAuth rows, login, manual callback, reauthorization target, cancellation, no unsolicited provider queries.');

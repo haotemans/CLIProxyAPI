@@ -233,7 +233,7 @@ async function showOAuthStatus(view, epoch) {
     $('oauth-callback-url').value = '';
     $('oauth-link').removeAttribute('href');
     if (view.status === 'succeeded') {
-      try { await refresh(); } catch { $('oauth-error').textContent = '账户已保存，但列表刷新失败；关闭后点击刷新即可。'; }
+      try { await refresh(); } catch { if (epoch === oauthEpoch) $('oauth-error').textContent = '账户已保存，但列表刷新失败；关闭后点击刷新即可。'; }
     }
   }
 }
@@ -277,7 +277,6 @@ $('oauth-start-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const epoch = oauthEpoch;
   $('oauth-settings').disabled = true;
-  $('oauth-close').disabled = true;
   $('oauth-error').textContent = '';
   try {
     const started = await api('/oauth/codex', { method: 'POST', body: JSON.stringify({
@@ -295,9 +294,10 @@ $('oauth-start-form').addEventListener('submit', async (event) => {
     $('oauth-link-panel').hidden = false;
     await showOAuthStatus(started, epoch);
   } catch (error) {
+    if (epoch !== oauthEpoch) return;
     $('oauth-error').textContent = error.message;
     if (!oauthSession) $('oauth-settings').disabled = false;
-  } finally { $('oauth-close').disabled = false; }
+  }
 });
 $('oauth-callback-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -311,9 +311,10 @@ $('oauth-callback-form').addEventListener('submit', async (event) => {
     $('oauth-callback-url').value = '';
     await showOAuthStatus(view, epoch);
   } catch (error) {
+    if (epoch !== oauthEpoch) return;
     $('oauth-error').textContent = error.message;
     oauthTimer = setTimeout(() => pollOAuth(epoch), 1500);
-  } finally { $('oauth-submit').disabled = false; }
+  } finally { if (epoch === oauthEpoch) $('oauth-submit').disabled = false; }
 });
 $('oauth-close').addEventListener('click', closeOAuth);
 $('oauth-force-close').addEventListener('click', () => $('oauth-dialog').close());

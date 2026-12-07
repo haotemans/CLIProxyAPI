@@ -232,23 +232,64 @@ async fn unsupported_credentials_and_invalid_statistics_queries_fail_explicitly(
 
 #[tokio::test]
 async fn oauth_start_status_callback_and_cancel_share_management_authorization() {
-    let app=router(state().await);
-    let payload=json!({"name":"Browser account","loopback":false});
-    let rejected=app.clone().oneshot(request("POST","/api/v1/oauth/codex",Some(PROXY),payload.clone())).await.unwrap();
-    assert_eq!(rejected.status(),StatusCode::UNAUTHORIZED);
-    let started=app.clone().oneshot(request("POST","/api/v1/oauth/codex",Some(MANAGEMENT),payload)).await.unwrap();
-    assert_eq!(started.status(),StatusCode::CREATED);
-    assert_eq!(started.headers()["cache-control"],"no-store");
-    let session=decode(started).await;
-    assert!(session["authorization_url"].as_str().unwrap().starts_with("https://auth.openai.com/oauth/authorize?"));
+    let app = router(state().await);
+    let payload = json!({"name":"Browser account","loopback":false});
+    let rejected = app
+        .clone()
+        .oneshot(request(
+            "POST",
+            "/api/v1/oauth/codex",
+            Some(PROXY),
+            payload.clone(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
+    let started = app
+        .clone()
+        .oneshot(request(
+            "POST",
+            "/api/v1/oauth/codex",
+            Some(MANAGEMENT),
+            payload,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(started.status(), StatusCode::CREATED);
+    assert_eq!(started.headers()["cache-control"], "no-store");
+    let session = decode(started).await;
+    assert!(session["authorization_url"]
+        .as_str()
+        .unwrap()
+        .starts_with("https://auth.openai.com/oauth/authorize?"));
     assert!(session.get("code_verifier").is_none());
-    let path=format!("/api/v1/oauth/codex/{}",session["id"].as_str().unwrap());
-    let status=app.clone().oneshot(request("GET",&path,None,Value::Null)).await.unwrap();
-    assert_eq!(status.status(),StatusCode::UNAUTHORIZED);
-    let callback=app.clone().oneshot(request("POST",&format!("{path}/callback"),Some(MANAGEMENT),json!({"callback_url":"http://localhost:1455/auth/callback?state=invalid&code=test"}))).await.unwrap();
-    assert_eq!(callback.status(),StatusCode::BAD_REQUEST);
-    let cancelled=app.clone().oneshot(request("DELETE",&path,Some(MANAGEMENT),Value::Null)).await.unwrap();
-    assert_eq!(decode(cancelled).await["status"],"cancelled");
-    let status=app.oneshot(request("GET",&path,Some(MANAGEMENT),Value::Null)).await.unwrap();
-    assert_eq!(decode(status).await["status"],"cancelled");
+    let path = format!("/api/v1/oauth/codex/{}", session["id"].as_str().unwrap());
+    let status = app
+        .clone()
+        .oneshot(request("GET", &path, None, Value::Null))
+        .await
+        .unwrap();
+    assert_eq!(status.status(), StatusCode::UNAUTHORIZED);
+    let callback = app
+        .clone()
+        .oneshot(request(
+            "POST",
+            &format!("{path}/callback"),
+            Some(MANAGEMENT),
+            json!({"callback_url":"http://localhost:1455/auth/callback?state=invalid&code=test"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(callback.status(), StatusCode::BAD_REQUEST);
+    let cancelled = app
+        .clone()
+        .oneshot(request("DELETE", &path, Some(MANAGEMENT), Value::Null))
+        .await
+        .unwrap();
+    assert_eq!(decode(cancelled).await["status"], "cancelled");
+    let status = app
+        .oneshot(request("GET", &path, Some(MANAGEMENT), Value::Null))
+        .await
+        .unwrap();
+    assert_eq!(decode(status).await["status"], "cancelled");
 }

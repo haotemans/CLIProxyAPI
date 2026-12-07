@@ -1,6 +1,6 @@
 pub mod codex;
-pub mod oauth;
 mod error;
+pub mod oauth;
 mod proxy;
 mod stream;
 
@@ -126,7 +126,10 @@ pub fn router(state: AppState) -> Router {
         .route("/accounts/{id}/refresh", post(codex::refresh_account))
         .route("/accounts/{id}/quota", post(codex::fetch_quota))
         .route("/oauth/codex", post(oauth::start_login))
-        .route("/oauth/codex/{id}", get(oauth::login_status).delete(oauth::cancel_login))
+        .route(
+            "/oauth/codex/{id}",
+            get(oauth::login_status).delete(oauth::cancel_login),
+        )
         .route("/oauth/codex/{id}/callback", post(oauth::submit_callback))
         .route(
             "/accounts/{id}",
