@@ -27,17 +27,17 @@
         <article><p>已接入账户</p><strong id="account-count">—</strong><small id="enabled-count">—</small></article>
         <article><p>今日请求</p><strong id="request-count">—</strong><small>当前服务记录的调用</small></article>
         <article><p>已观测 Token</p><strong id="token-count">—</strong><small id="unmetered-count">—</small></article>
-        <article><p>供应商额度 / 费用</p><strong>暂未接入</strong><small>不以本地消耗推算剩余额度</small></article>
+        <article><p>订阅额度</p><strong id="quota-count">—</strong><small>按账户查看查询快照；费用未接入</small></article>
       </section>
       <section id="accounts-view">
-        <div class="section-heading"><h2>账户列表</h2><button id="add-account" type="button">添加账户</button></div>
+        <div class="section-heading"><h2>账户列表</h2><div class="actions"><button id="import-codex" type="button" class="secondary">导入 Codex 账户</button><button id="add-account" type="button">添加 API Key</button></div></div>
         <div class="filters"><label for="search">搜索账户</label><input id="search" type="search" placeholder="名称、模型、备注"><label for="protocol-filter">协议</label><select id="protocol-filter"><option value="">全部协议</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select></div>
-        <div class="table-scroll" tabindex="0" role="region" aria-label="账户列表"><table><caption>已接入的 API Key 账户</caption><thead><tr><th scope="col">账户</th><th scope="col">协议 / 地址</th><th scope="col">模型</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead><tbody id="accounts-body"></tbody></table></div>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="账户列表"><table><caption>API Key 与 Codex 订阅账户</caption><thead><tr><th scope="col">账户</th><th scope="col">协议 / 地址</th><th scope="col">模型 / 用途</th><th scope="col">订阅额度</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead><tbody id="accounts-body"></tbody></table></div>
         <p id="account-empty" class="empty" hidden>还没有账户。添加一个 API Key 账户开始使用。</p>
       </section>
       <section id="usage-view" hidden>
         <div class="section-heading"><h2>用量统计</h2><div class="filters"><label for="range">统计范围</label><select id="range"><option value="1">最近 24 小时</option><option value="7" selected>最近 7 天</option><option value="30">最近 30 天</option></select><label for="group">分组</label><select id="group"><option value="auth_file">账户</option><option value="model">模型</option><option value="provider">协议</option><option value="day">日期（UTC）</option></select></div></div>
-        <p class="muted">仅统计经过当前 Rust 服务的调用。未返回 usage 的请求保留为未知；费用和订阅剩余额度尚未接入。</p>
+        <p class="muted">仅统计经过当前 Rust 服务的调用。未返回 usage 的请求保留为未知；费用尚未接入。Codex 订阅额度在账户列表中单独查询。</p>
         <div class="table-scroll" tabindex="0" role="region" aria-label="统计汇总"><table><caption>调用汇总</caption><thead><tr><th scope="col">分组</th><th scope="col">请求数</th><th scope="col">成功数</th><th scope="col">输入 Token</th><th scope="col">输出 Token</th><th scope="col">未知用量请求</th></tr></thead><tbody id="usage-body"></tbody></table></div>
         <p id="usage-empty" class="empty" hidden>此时间范围暂无请求记录。</p>
       </section>
@@ -52,6 +52,14 @@
     <label for="account-models">模型 ID（逗号分隔）</label><input id="account-models" name="models" required placeholder="model-a, model-b">
     <label for="account-note">备注</label><input id="account-note" name="note">
     <p id="form-error" role="alert"></p><div class="actions"><button type="button" id="cancel-account" class="secondary">取消</button><button type="submit">保存账户</button></div>
+  </form></dialog>
+  <dialog id="import-dialog" aria-labelledby="import-title"><form id="import-form" aria-labelledby="import-title" method="post" action="/api/v1/accounts/import/codex">
+    <h2 id="import-title">导入 Codex 订阅账户</h2>
+    <p id="import-hint" class="muted">选择官方 Codex 的 auth.json 或旧版 type=codex 凭据 JSON（最大 128 KiB）。导入不会发送推理请求；额度需要手动查询。此批暂不支持 SIWC、浏览器登录或 OAuth 代理执行。</p>
+    <label for="import-name">账户名称（必填）</label><input id="import-name" name="name" required maxlength="200">
+    <label for="import-file">凭据 JSON 文件（必填）</label><input id="import-file" name="credentials" type="file" accept=".json,application/json" required aria-describedby="import-hint import-error">
+    <label for="import-note">备注</label><input id="import-note" name="note" maxlength="1000">
+    <p id="import-error" role="alert"></p><div class="actions"><button type="button" id="cancel-import" class="secondary">取消</button><button type="submit">加密导入账户</button></div>
   </form></dialog>
   <dialog id="delete-dialog" aria-labelledby="delete-title"><h2 id="delete-title">删除账户？</h2><p id="delete-description"></p><p>凭据将删除，历史调用记录保留。</p><div class="actions"><button id="cancel-delete" type="button" class="secondary">取消</button><button id="confirm-delete" type="button" class="danger">删除</button></div></dialog>
 </body>

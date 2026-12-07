@@ -1,8 +1,8 @@
 # Rust Account Center migration
 
 The target is a fully Rust backend, a browser UI, and a Tauri desktop application,
-with no Go runtime or sidecar dependency. This revision establishes the first
-independently runnable Rust slice. **It is not yet a replacement for all legacy
+with no Go runtime or sidecar dependency. The Rust service now includes API-key
+management and Codex subscription-account import/refresh/quota. **It is not yet a replacement for all legacy
 CLIProxyAPI features.** Legacy Go files remain available as a behavioral reference.
 
 Read [agent.md](../agent.md) before implementation. Compile and test using
@@ -25,11 +25,13 @@ No local Rust compiler installation is required for this workflow.
 | Transparent response streaming and bounded usage observation | Implemented |
 | Round-robin selection among matching accounts | Implemented; weighted scheduling/cooldowns pending |
 | Final payload set/remove rules | Implemented; legacy rule syntax import pending |
-| OAuth login, refresh, subscription quota, native provider executors | Pending |
+| Codex official auth.json / legacy Codex credential import | Implemented; encrypted, explicit, deduplicated by account ID |
+| Codex token refresh and subscription quota | Implemented; rotation-safe, per-process single flight and cross-process SQLite lease |
+| Browser OAuth login, SIWC, other providers' OAuth, native OAuth proxy executors | Pending; imported Codex accounts are management-only |
 | Cross-protocol translation and canonical thinking conversion | Pending |
 | Responses WebSocket, realtime, images/audio/video routes | Pending |
 | Pricing/cost calculation and LiteLLM catalog sync | Pending; UI reports unavailable |
-| Legacy YAML, auth-file, and historical database import | Pending; no automatic writes to legacy data |
+| Legacy YAML and historical database import | Pending; no automatic writes to legacy data |
 | Local CLI account switching, tray, instance management | Pending |
 | Home control plane, optional stores, plugins, hot reload, SDK parity | Pending |
 | Installers, signing, updater, release publication | Pending; CI currently uploads executable artifacts |
@@ -94,6 +96,9 @@ protocols; choosing an OpenAI model does not automatically translate to Claude.
 Management routes require `Authorization: Bearer <management-key>`:
 
 - `GET/POST /api/v1/accounts`
+- `POST /api/v1/accounts/import/codex` with `{ "name": "Subscription", "credentials": { ... } }`
+- `POST /api/v1/accounts/{id}/refresh` (Codex OAuth accounts only)
+- `POST /api/v1/accounts/{id}/quota` (explicit Codex upstream quota query)
 - `PATCH /api/v1/accounts/{id}` with `{ "enabled": false }`
 - `DELETE /api/v1/accounts/{id}` (keeps historical request statistics)
 - `GET /api/v1/usage/summary?group_by=auth_file`
@@ -111,7 +116,8 @@ Usage timestamps are Unix milliseconds. A missing window defaults to the last
 24 hours; bounded windows may span at most 366 days. Series buckets use UTC.
 Event pagination is stable by timestamp and row ID, with at most 200 rows per page.
 Missing usage remains null and `unmetered_requests` counts requests with unknown
-total tokens. Cost and subscription quota are explicitly unavailable, not zero.
+total tokens. Cost calculation is unavailable, not zero. Subscription quotas are
+queried separately on supported OAuth accounts and never inferred from these totals.
 This service records only requests passing through itself, not direct CLI traffic.
 The current synchronous persistence at stream completion may add SQLite commit
 latency; cancellation accounting is best effort during process shutdown.
@@ -133,3 +139,53 @@ usage observation is bounded to 1 MiB per event/document and becomes unknown for
 oversized usage documents. Requests are never automatically replayed. Client
 disconnects cancel the upstream stream and produce best-effort cancellation
 accounting. `/healthz` is public and does not reveal account data.
+
+## Codex subscription accounts
+
+Use **Import Codex account** in the shared UI to select either an official Codex
+`auth.json` (`auth_mode: chatgpt`, nested `tokens`) or a legacy CLIProxyAPI
+credential (`type: codex`, top-level tokens). The management endpoint also accepts
+the parsed JSON inside `credentials`, with required `name` and optional `note`.
+An account ID and access token are required. A missing refresh token is allowed
+for quota-only access until the access token expires. API-key mode, other provider
+types, and active SIWC credentials are rejected. Duplicate Codex account IDs
+return 409; import never overwrites existing credentials.
+
+Tokens are encrypted together and cannot be read through the API-key accessor.
+Import strips unknown fields and never returns raw tokens. JWT claims are decoded
+only as unverified profile hints and are never used for management authorization;
+account IDs must agree when present in both explicit metadata and token claims.
+Unknown plans remain unknown instead of defaulting to Free. An upstream quota
+response updates the displayed plan when available.
+
+Opening the page, importing, and refreshing the local account list perform no
+provider requests. **Query quota** explicitly sends a read-only authenticated GET
+to `https://chatgpt.com/backend-api/wham/usage`; it does not submit inference or
+wake-up calls. Expired/nearly expired credentials are refreshed before this query.
+A quota GET rejected with 401 may refresh and retry once; there is no automatic
+inference replay. **Refresh credentials** explicitly acquires tokens from the
+pinned OpenAI OAuth endpoint. Only credential acquisition has a 30-second timeout.
+Provider response bodies are bounded and error text is never reflected to clients.
+
+Successful quota snapshots are persisted with their observation time. Unknown
+percentage/reset fields stay null; primary and secondary windows keep upstream
+durations instead of being hardcoded to 5 hours and 1 week. Values from malformed
+percentage fields are discarded. Reset timestamps and observation times in the
+Rust API are Unix milliseconds. Failed queries preserve the last snapshot, whose
+timestamp remains visible so it is not mistaken for a fresh result.
+
+Refresh requests share a per-account lock within a process. A 60-second SQLite
+lease also prevents concurrent Web and desktop processes from spending the same
+refresh token; another process receives 409 while the lease is active. Leases can
+be reclaimed after expiry without wall-clock sleeps in tests. Lease ownership and
+the credential revision are checked when committing rotated tokens. Public
+metadata changes survive refresh, and deleting an account prevents its refresh
+worker from recreating it. A refresh worker continues if its HTTP caller disconnects
+so a successfully rotated token can still be saved. Process crashes during the
+upstream rotation/persistence boundary cannot be made atomic with the provider;
+re-import may be necessary in that case.
+
+Codex OAuth accounts are excluded from `/v1/models` and proxy selection until the
+native OAuth executor is migrated. API-key accounts keep their existing behavior.
+Browser sign-in, local CLI switching, other providers' quota, and pricing remain
+pending; `/api/v1/capabilities` reports these limits explicitly.

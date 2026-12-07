@@ -1,4 +1,5 @@
 mod error;
+pub mod codex;
 mod proxy;
 mod stream;
 
@@ -26,12 +27,13 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
-use error::ApiError;
+pub use error::ApiError;
 
 #[derive(Clone)]
 pub struct AppState {
     pub accounts: Accounts,
     pub usage: Usage,
+    pub codex: codex::CodexService,
     client: reqwest::Client,
     management_hash: [u8; 32],
     proxy_hash: [u8; 32],
@@ -62,14 +64,16 @@ impl AppState {
         management_key: &str,
         proxy_key: &str,
     ) -> Result<Self> {
+        let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build()?;
+        let accounts = Accounts::new(database.clone(), vault);
+        let codex = codex::CodexService::new(accounts.clone(), client.clone());
         Ok(Self {
-            accounts: Accounts::new(database.clone(), vault),
+            accounts,
+            codex,
             usage: Usage(database),
             // Redirects could disclose the upstream credential to a different origin.
             // No request/read timeout: streams can run until completion or cancellation.
-            client: reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()?,
+            client,
             management_hash: Sha256::digest(management_key.as_bytes()).into(),
             proxy_hash: Sha256::digest(proxy_key.as_bytes()).into(),
             sequence: Arc::new(AtomicUsize::new(0)),
@@ -112,6 +116,9 @@ async fn proxy_auth(State(state): State<AppState>, request: Request, next: Next)
 pub fn router(state: AppState) -> Router {
     let management = Router::new()
         .route("/accounts", get(list_accounts).post(create_account))
+        .route("/accounts/import/codex", post(codex::import_account))
+        .route("/accounts/{id}/refresh", post(codex::refresh_account))
+        .route("/accounts/{id}/quota", post(codex::fetch_quota))
         .route(
             "/accounts/{id}",
             axum::routing::delete(delete_account).patch(set_enabled),
@@ -315,6 +322,6 @@ async fn events(
 
 async fn capabilities() -> Json<Value> {
     Json(
-        json!({"backend":"rust","version":env!("CARGO_PKG_VERSION"),"account_kinds":["api_key"],"protocols":["openai","anthropic","gemini"],"streaming":true,"quota":false,"pricing":false,"oauth":false,"websocket":false,"cross_protocol_translation":false,"legacy_config_import":false}),
+        json!({"backend":"rust","version":env!("CARGO_PKG_VERSION"),"account_kinds":["api_key","codex_oauth"],"protocols":["openai","anthropic","gemini"],"streaming":true,"quota_providers":["codex"],"quota":true,"pricing":false,"oauth":false,"oauth_import_providers":["codex"],"oauth_refresh_providers":["codex"],"oauth_browser_login":false,"oauth_proxy":false,"websocket":false,"cross_protocol_translation":false,"legacy_config_import":false}),
     )
 }

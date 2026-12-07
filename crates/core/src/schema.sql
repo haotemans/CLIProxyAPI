@@ -11,6 +11,14 @@ CREATE TABLE IF NOT EXISTS accounts (
     metadata TEXT NOT NULL,
     secret BLOB NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_codex_identity
+ON accounts(json_extract(metadata, '$.codex.account_id'))
+WHERE json_extract(metadata, '$.credential_kind') = 'codex_oauth';
+CREATE TABLE IF NOT EXISTS credential_refresh_leases (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    owner TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
 
 -- These columns retain the legacy usage_events representation. The Rust service
 -- uses a separate database by default; legacy import must be explicit.

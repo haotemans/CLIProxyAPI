@@ -10,6 +10,7 @@ use axum::{
 };
 use cpa_core::{
     accounts::Protocol,
+    codex::CredentialKind,
     usage::{Event, Usage},
 };
 use futures_util::StreamExt;
@@ -46,7 +47,7 @@ pub async fn models(State(state): State<AppState>) -> Result<Json<Value>, ApiErr
     let accounts = state.accounts.list().await.map_err(ApiError::internal)?;
     let mut models: Vec<_> = accounts
         .into_iter()
-        .filter(|a| a.enabled)
+        .filter(|a| a.enabled && a.credential_kind == CredentialKind::ApiKey)
         .flat_map(|a| a.models)
         .collect();
     models.sort();
@@ -196,7 +197,7 @@ async fn forward(
         .await
         .map_err(ApiError::internal)?
         .into_iter()
-        .filter(|a| a.enabled && a.protocol == protocol && a.models.contains(&model))
+        .filter(|a| a.enabled && a.credential_kind == CredentialKind::ApiKey && a.protocol == protocol && a.models.contains(&model))
         .collect();
     if accounts.is_empty() {
         return Err(ApiError(
