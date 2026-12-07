@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdir } from 'node:fs/promises';
 import { once } from 'node:events';
 import { chromium } from 'playwright';
 
 const accounts = [{ id: 'existing', name: 'Existing subscription', protocol: 'openai', credential_kind: 'codex_oauth', base_url: 'https://chatgpt.com/backend-api/codex', models: [], enabled: true, note: '', codex: { email: 'test@example.com', plan_type: 'plus' } }];
+accounts.push(
+  { id: 'claude', name: 'Claude · 开发工作区', protocol: 'anthropic', credential_kind: 'api_key', base_url: 'https://api.anthropic.com/v1', models: ['claude-sonnet'], enabled: true, note: '日常开发与代码审查' },
+  { id: 'gemini', name: 'Gemini · 备用账户', protocol: 'gemini', credential_kind: 'api_key', base_url: 'https://generativelanguage.googleapis.com/v1beta', models: ['gemini-pro'], enabled: false, note: '按需启用' },
+);
 const sessions = new Map();
 const calls = [];
 let holdStart = false;
@@ -12,7 +16,7 @@ let startReceived;
 let releaseStart;
 const startWaiting = new Promise((resolve) => { startReceived = resolve; });
 const startRelease = new Promise((resolve) => { releaseStart = resolve; });
-const summary = { rows: [], totals: { requests: 0, unmetered_requests: 0, total_tokens: null } };
+let summary = { rows: [], totals: { requests: 0, unmetered_requests: 0, total_tokens: null } };
 const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url, 'http://localhost').pathname;
@@ -63,16 +67,49 @@ server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage();
+  await mkdir(new URL('./screenshots/', import.meta.url), { recursive: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const screenshot = (name) => page.screenshot({ path: new URL(`./screenshots/${name}.png`, import.meta.url).pathname, fullPage: true });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}`);
+  await screenshot('login');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator('.skip-link').evaluate((element) => element === document.activeElement), true);
   await page.locator('#management-key').fill('ui-test-management');
   await page.locator('#login-form button').click();
   await page.getByRole('rowheader', { name: /Existing subscription/ }).waitFor();
   assert.equal(await page.getByRole('button', { name: '重新授权', exact: true }).count(), 1);
+  assert.equal(await page.locator('#account-count').textContent(), '3');
+  await screenshot('accounts-desktop');
+  await page.locator('#search').fill('example.com');
+  assert.equal(await page.locator('#accounts-body tr').count(), 1);
+  await page.locator('#search').fill('');
+  await page.locator('#state-filter').selectOption('disabled');
+  assert.equal(await page.locator('#accounts-body tr').count(), 1);
+  await page.locator('#state-filter').selectOption('');
+  await page.locator('#protocol-filter').selectOption('anthropic');
+  assert.equal(await page.locator('#accounts-body tr').count(), 1);
+  await page.locator('#protocol-filter').selectOption('');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await screenshot('accounts-mobile');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator('[data-view="usage"]').click();
+  await page.locator('#usage-empty').waitFor();
+  assert.equal(await page.title(), '用量统计 · CPA 账户中心');
+  assert.equal(await page.locator('#usage-distribution').isVisible(), false);
+  summary = { rows: [{ key: 'existing', requests: 24, successes: 23, input_tokens: 1200, output_tokens: 800, unmetered_requests: 1 }, { key: 'claude', requests: 12, successes: 12, input_tokens: null, output_tokens: null, unmetered_requests: 12 }], totals: { requests: 36, total_tokens: 2000, unmetered_requests: 13 } };
+  await page.locator('#refresh').click();
+  await page.locator('#usage-bars meter').first().waitFor();
+  assert.equal(await page.locator('#usage-bars meter').first().getAttribute('aria-label'), 'Existing subscription：24 次请求');
+  assert.equal(await page.locator('#usage-body tr').count(), 2);
+  assert.match(await page.locator('#usage-body').textContent(), /未知/);
+  await screenshot('usage-desktop');
+  await page.locator('[data-view="accounts"]').click();
 
   await page.locator('#login-codex').click();
+  await screenshot('oauth-dialog');
   await page.locator('#oauth-name').fill('New browser subscription');
   await page.locator('#oauth-loopback').uncheck();
   await page.locator('#oauth-start').click();
@@ -98,7 +135,7 @@ try {
   await page.locator('#oauth-close').click();
   await page.locator('#oauth-dialog').waitFor({ state: 'hidden' });
   assert.equal(sessions.get('session-1').status, 'cancelled');
-  assert.equal(accounts.length, 2);
+  assert.equal(accounts.length, 4);
   const delayedId = `session-${sessions.size}`;
   holdStart = true;
   await page.locator('#login-codex').click();

@@ -152,3 +152,9 @@ jobs:
       - name: Exercise shared OAuth UI
         working-directory: rust/ui-tests
         run: npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: account-center-ui-screenshots
+          path: rust/ui-tests/screenshots
+          if-no-files-found: ignore

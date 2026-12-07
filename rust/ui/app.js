@@ -45,20 +45,35 @@ function action(text, handler) {
 function renderAccounts() {
   const query = $('search').value.toLowerCase();
   const protocol = $('protocol-filter').value;
+  const stateFilter = $('state-filter').value;
   const visible = accounts.filter((a) => (!protocol || a.protocol === protocol)
+    && (!stateFilter || a.enabled === (stateFilter === 'enabled'))
     && [a.name, a.note, a.codex?.email ?? '', ...a.models].join(' ').toLowerCase().includes(query));
   $('accounts-body').replaceChildren(...visible.map((account) => {
     const row = document.createElement('tr');
-    const name = cell('th', account.name);
-    name.append(cell('small', account.note));
+    const name = cell('th', '');
+    const identity = document.createElement('div');
+    identity.className = 'account-identity';
+    const avatar = cell('span', account.credential_kind === 'codex_oauth' ? 'C' : ({ openai: 'O', anthropic: 'A', gemini: 'G' })[account.protocol] ?? '·');
+    avatar.className = `account-avatar ${account.protocol}`;
+    avatar.setAttribute('aria-hidden', 'true');
+    const details = document.createElement('div');
+    details.id = `account-label-${account.id}`;
+    details.append(cell('span', account.name));
+    if (account.note) details.append(cell('small', account.note));
+    identity.append(avatar, details);
+    name.append(identity);
     const oauth = account.credential_kind === 'codex_oauth';
     if (oauth) {
-      name.append(cell('small', account.codex?.email ?? '邮箱未知'));
-      name.append(cell('small', `套餐${account.quota ? '' : '（导入声明）'}：${account.codex?.plan_type ?? '未知'}`));
-      name.append(cell('small', account.codex?.expires_at == null ? '凭据到期时间未知' : `凭据到期：${new Date(account.codex.expires_at).toLocaleString('zh-CN')}`));
+      details.append(cell('small', account.codex?.email ?? '邮箱未知'));
+      details.append(cell('small', `套餐${account.quota ? '' : '（导入声明）'}：${account.codex?.plan_type ?? '未知'}`));
     }
-    const provider = cell('td', oauth ? 'Codex OAuth' : account.protocol);
+    const provider = cell('td', '');
+    const providerLabel = cell('span', oauth ? 'Codex · OAuth' : `${({ openai: 'OpenAI', anthropic: 'Claude', gemini: 'Gemini' })[account.protocol] ?? account.protocol} · API Key`);
+    providerLabel.className = 'provider-label';
+    provider.append(providerLabel);
     provider.append(cell('small', account.base_url));
+    if (oauth) provider.append(cell('small', account.codex?.expires_at == null ? '凭据到期时间未知' : `到期：${new Date(account.codex.expires_at).toLocaleString('zh-CN')}`));
     const state = cell('td', '');
     const pill = cell('span', account.enabled ? (oauth ? '账户管理' : '已启用') : '已停用');
     pill.className = account.enabled ? 'pill' : 'pill off';
@@ -85,16 +100,24 @@ function renderAccounts() {
       $('delete-dialog').showModal();
     }));
     actions.append(group);
-    row.append(name, provider, cell('td', oauth ? '订阅账户管理；代理执行待迁移' : account.models.join(', ')), quotaCell(account), state, actions);
+    for (const button of group.querySelectorAll('button')) button.setAttribute('aria-describedby', details.id);
+    const model = cell('td', oauth ? '订阅账户' : account.models.join(', '));
+    model.className = 'model-cell';
+    if (oauth) model.append(cell('small', '代理执行待接入'));
+    row.append(name, provider, model, quotaCell(account), state, actions);
     return row;
   }));
   $('account-empty').hidden = visible.length > 0;
+  $('list-count').textContent = number(accounts.length);
+  $('nav-account-count').textContent = number(accounts.length);
+  $('filtered-count').textContent = `显示 ${visible.length} / ${accounts.length} 个账户`;
   $('account-empty').textContent = accounts.length ? '没有匹配的账户。' : '还没有账户。添加一个 API Key 账户开始使用。';
 }
 
 function quotaCell(account) {
   const result = cell('td', '');
-  if (account.credential_kind !== 'codex_oauth') { result.textContent = '暂无额度查询适配'; return result; }
+  result.className = 'quota-cell';
+  if (account.credential_kind !== 'codex_oauth') { result.textContent = '暂不支持查询'; return result; }
   const quota = account.quota;
   if (!quota) { result.textContent = '尚未查询'; return result; }
   const limits = [['调用', quota.rate_limit], ['代码审查', quota.code_review_rate_limit],
@@ -135,9 +158,23 @@ async function loadUsage(currentGeneration) {
   const summary = await api(`/usage/summary?${query}`);
   if (currentGeneration !== generation || usageRequest !== usageGeneration) return;
   const names = new Map(accounts.map((a) => [a.id, a.name]));
+  const label = (bucket) => $('group').value === 'auth_file' ? names.get(bucket.key) ?? bucket.key : bucket.key;
+  const ranked = summary.rows.filter((bucket) => bucket.requests > 0).toSorted((a, b) => b.requests - a.requests).slice(0, 6);
+  $('usage-distribution').hidden = ranked.length === 0;
+  $('usage-bars').replaceChildren(...ranked.map((bucket) => {
+    const row = document.createElement('div');
+    row.className = 'usage-bar';
+    const meter = document.createElement('meter');
+    meter.min = 0;
+    meter.max = ranked[0].requests;
+    meter.value = bucket.requests;
+    meter.setAttribute('aria-label', `${label(bucket)}：${number(bucket.requests)} 次请求`);
+    row.append(cell('span', label(bucket)), meter, cell('strong', number(bucket.requests)));
+    return row;
+  }));
   $('usage-body').replaceChildren(...summary.rows.map((bucket) => {
     const row = document.createElement('tr');
-    row.append(cell('th', $('group').value === 'auth_file' ? names.get(bucket.key) ?? bucket.key : bucket.key));
+    row.append(cell('th', label(bucket)));
     for (const field of ['requests', 'successes', 'input_tokens', 'output_tokens', 'unmetered_requests']) row.append(cell('td', number(bucket[field])));
     return row;
   }));
@@ -161,6 +198,7 @@ async function refresh() {
     $('unmetered-count').textContent = `${summary.totals?.unmetered_requests ?? 0} 个请求未返回用量`;
     const subscriptions = accounts.filter((a) => a.credential_kind === 'codex_oauth');
     $('quota-count').textContent = subscriptions.length ? `${subscriptions.filter((a) => a.quota).length} / ${subscriptions.length} 已查询` : '暂无订阅账户';
+    $('last-updated').textContent = `更新于 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
     renderAccounts();
     await loadUsage(request);
     if (request === generation) status('数据已更新');
@@ -375,9 +413,15 @@ $('logout').addEventListener('click', () => {
 $('refresh').addEventListener('click', () => refresh().catch((error) => status(error.message)));
 $('search').addEventListener('input', renderAccounts);
 $('protocol-filter').addEventListener('change', renderAccounts);
+$('state-filter').addEventListener('change', renderAccounts);
 for (const id of ['range', 'group']) $(id).addEventListener('change', () => loadUsage(generation).catch((error) => status(error.message)));
 for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => {
   const view = button.dataset.view;
+  const title = view === 'accounts' ? '账户管理' : '用量统计';
+  $('page-title').textContent = title;
+  $('breadcrumb').textContent = title;
+  $('page-description').textContent = view === 'accounts' ? '每个账户的状态与额度，一目了然。' : '让每一次调用，都有迹可循。';
+  document.title = `${title} · CPA 账户中心`;
   $('accounts-view').hidden = view !== 'accounts';
   $('usage-view').hidden = view !== 'usage';
   for (const item of document.querySelectorAll('[data-view]')) item.setAttribute('aria-pressed', String(item === button));
