@@ -36,7 +36,21 @@ const server = createServer(async (request, response) => {
     const body = raw ? JSON.parse(raw) : null;
     calls.push({ method: request.method, path, body });
     response.setHeader('content-type', 'application/json');
-    if (path === '/api/v1/accounts') { response.end(JSON.stringify({ accounts })); return; }
+    if (path === '/api/v1/accounts' && request.method === 'GET') { response.end(JSON.stringify({ accounts })); return; }
+    if ((path === '/api/v1/accounts' || path === '/api/v1/accounts/import/codex') && request.method === 'POST') {
+      const imported = path.endsWith('/codex');
+      const value = imported ? { ...accounts[0], id: 'imported', name: body.name, note: body.note } : { id: 'created', name: body.name, protocol: body.protocol, base_url: body.base_url, models: body.models, note: body.note, enabled: true, credential_kind: 'api_key' };
+      accounts.push(value);
+      response.writeHead(201).end(JSON.stringify(value)); return;
+    }
+    const accountPath = path.match(/^\/api\/v1\/accounts\/([^/]+)$/);
+    if (accountPath && ['PATCH', 'DELETE'].includes(request.method)) {
+      const index = accounts.findIndex((account) => account.id === accountPath[1]);
+      assert.ok(index >= 0);
+      if (request.method === 'PATCH') { accounts[index].enabled = body.enabled; response.end(JSON.stringify(accounts[index])); }
+      else { accounts.splice(index, 1); response.writeHead(204).end(); }
+      return;
+    }
     if (path === '/api/v1/capabilities') { response.end(JSON.stringify({ protocols: ['openai', 'anthropic', 'gemini'], streaming: true, oauth_proxy: false, websocket: false, cross_protocol_translation: false })); return; }
     if (path.startsWith('/api/v1/usage/')) { response.end(JSON.stringify(summary)); return; }
     if (path === '/api/v1/oauth/codex' && request.method === 'POST') {
@@ -123,6 +137,42 @@ try {
   assert.match(await page.locator('#proxy-view').textContent(), /迁移中/);
   await screenshot('proxy-desktop');
   await page.locator('[data-view="accounts"]').click();
+  await page.locator('#add-account').click();
+  await page.keyboard.press('Escape');
+  await page.locator('#account-dialog').waitFor({ state: 'hidden' });
+  await page.locator('#add-account').click();
+  await page.locator('#account-name').fill('Created API account');
+  await page.locator('#account-base').fill('https://api.openai.com/v1');
+  await page.locator('#account-key').fill('private-ui-upstream-secret');
+  await page.locator('#account-models').fill('model-a, model-b, model-a');
+  await page.locator('#account-form button[type=submit]').click();
+  await page.getByRole('heading', { name: 'Created API account' }).waitFor();
+  assert.deepEqual(calls.find((call) => call.method === 'POST' && call.path === '/api/v1/accounts').body.models, ['model-a', 'model-b']);
+  assert.equal((await page.content()).includes('private-ui-upstream-secret'), false);
+  const createdCard = page.locator('.account-card').filter({ has: page.getByRole('heading', { name: 'Created API account', exact: true }) });
+  await createdCard.getByRole('button', { name: '停用', exact: true }).click();
+  await createdCard.getByRole('button', { name: '启用', exact: true }).waitFor();
+  assert.equal(accounts.find((account) => account.id === 'created').enabled, false);
+  await createdCard.getByRole('button', { name: '删除 Created API account', exact: true }).click();
+  await page.locator('#cancel-delete').click();
+  assert.ok(accounts.some((account) => account.id === 'created'));
+  await createdCard.getByRole('button', { name: '删除 Created API account', exact: true }).click();
+  await page.locator('#confirm-delete').click();
+  await page.getByRole('heading', { name: 'Created API account' }).waitFor({ state: 'hidden' });
+  await page.locator('#import-codex').click();
+  await page.locator('#import-name').fill('Imported test account');
+  await page.locator('#import-file').setInputFiles({ name: 'oversize.json', mimeType: 'application/json', buffer: Buffer.alloc(129 * 1024, ' ') });
+  await page.locator('#import-form button[type=submit]').click();
+  await page.locator('#import-error').filter({ hasText: '128 KiB' }).waitFor();
+  assert.equal(calls.some((call) => call.path === '/api/v1/accounts/import/codex'), false);
+  await page.locator('#import-file').setInputFiles({ name: 'auth.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ type: 'codex', access_token: 'private-test-import-token' })) });
+  await page.locator('#import-form button[type=submit]').click();
+  await page.getByRole('heading', { name: 'Imported test account' }).waitFor();
+  assert.equal((await page.content()).includes('private-test-import-token'), false);
+  await page.getByRole('button', { name: '删除 Imported test account', exact: true }).click();
+  await page.locator('#confirm-delete').click();
+  await page.getByRole('heading', { name: 'Imported test account' }).waitFor({ state: 'hidden' });
+  assert.equal(accounts.length, 3);
 
   await page.locator('#login-codex').click();
   await screenshot('oauth-dialog');

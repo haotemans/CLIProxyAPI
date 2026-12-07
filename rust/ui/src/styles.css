@@ -1,4 +1,4 @@
-﻿@layer base, layout, components, responsive;
+@layer base, layout, components, responsive;
 @layer base {
   :root {
     font-family:
@@ -10,7 +10,7 @@
     color-scheme: light;
     --accent: #635bce;
     --accent-hover: #5148b5;
-    --muted: #747d90;
+    --muted: #637087;
     --line: #e6e9f0;
     --surface: #fff;
     --soft: #f3f2ff;
@@ -316,7 +316,7 @@
   }
   .nav-label {
     font-size: 0.65rem;
-    color: #8990a1;
+    color: #697184;
     padding-inline: 0.85rem;
     letter-spacing: 0.08em;
   }
@@ -437,7 +437,7 @@
     display: block;
     font-size: 0.6rem;
     letter-spacing: 0.13em;
-    color: #8c8da7;
+    color: #6c6d82;
     font-weight: 600;
     margin-block-end: 0.5rem;
   }
@@ -678,7 +678,7 @@
     flex-wrap: wrap;
     gap: 0.5rem;
     align-items: center;
-    color: #7c8396;
+    color: #657087;
     font-size: 0.75rem;
     margin-block: 0.25rem 0.55rem;
     overflow-wrap: anywhere;
@@ -686,14 +686,14 @@
   .account-subtitle > span {
     font-size: 0.6rem;
     border: 1px solid #e6e2ef;
-    color: #867b9c;
+    color: #726183;
     border-radius: 0.3rem;
     padding: 0.05rem 0.35rem;
     text-transform: uppercase;
   }
   .account-note {
     font-size: 0.75rem;
-    color: #8a90a0;
+    color: #6a7285;
     min-block-size: 1.5rem;
     overflow-wrap: anywhere;
   }
@@ -728,7 +728,7 @@
   }
   .endpoint-text {
     font-size: 0.65rem;
-    color: #8b8fa1;
+    color: #6b7285;
     overflow-wrap: anywhere;
   }
   .account-meta {
@@ -737,12 +737,12 @@
     gap: 0.3rem;
     flex-wrap: wrap;
     font-size: 0.6rem;
-    color: #8a8d9e;
+    color: #6a7285;
     min-block-size: 1.5rem;
   }
   .management-only {
     margin-inline-start: auto;
-    color: #8b83a8;
+    color: #75668f;
     font-size: 0.6rem;
   }
   .card-actions {
@@ -772,7 +772,7 @@
     justify-content: space-between;
     gap: 0.5rem;
     font-size: 0.7rem;
-    color: #7b7592;
+    color: #6d637d;
   }
   .quota-window strong {
     font-weight: 600;
@@ -820,7 +820,7 @@
     align-items: start;
     gap: 0.4rem;
     font-size: 0.7rem;
-    color: #888e9e;
+    color: #657087;
     margin-block: 1rem;
   }
   .panel {
@@ -919,7 +919,7 @@
   }
   .proxy-hero p {
     font-size: 0.8rem;
-    color: #8b7ca2;
+    color: #75668f;
     margin-block-start: 0.5rem;
   }
   .proxy-hero > .pill {
@@ -977,7 +977,7 @@
   }
   .capability-list dd {
     margin: 0;
-    color: #a097ad;
+    color: #756a85;
   }
   .capability-list dd.supported {
     color: #44816b;
@@ -1014,7 +1014,7 @@
     gap: 0.8rem;
     font-size: 0.7rem;
     letter-spacing: 0.18em;
-    color: #8d83a8;
+    color: #75668f;
   }
   .login-intro h1 {
     font-size: clamp(2rem, 3.5vw, 3.5rem);
@@ -1024,7 +1024,7 @@
   }
   .login-intro > p {
     font-size: 0.9rem;
-    color: #8d869e;
+    color: #756a85;
     line-height: 1.9;
   }
   .login-providers {
@@ -1036,7 +1036,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 1rem;
-    color: #8d85a2;
+    color: #756a85;
     font-size: 0.65rem;
   }
   .login-features svg {
