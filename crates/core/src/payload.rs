@@ -15,7 +15,13 @@ pub struct PayloadRules {
 
 impl PayloadRules {
     pub fn validate(&self) -> Result<()> {
-        ensure!(self.set.keys().chain(self.remove.iter()).all(|p| p.starts_with('/') && !p.contains("//")), "payload rules require nonempty JSON pointer paths");
+        ensure!(
+            self.set
+                .keys()
+                .chain(self.remove.iter())
+                .all(|p| p.starts_with('/') && !p.contains("//")),
+            "payload rules require nonempty JSON pointer paths"
+        );
         Ok(())
     }
 
@@ -28,17 +34,26 @@ impl PayloadRules {
             } else if let Some((parent, key)) = path.rsplit_once('/') {
                 let key = key.replace("~1", "/").replace("~0", "~");
                 let target = payload.pointer_mut(parent).and_then(Value::as_object_mut);
-                ensure!(target.is_some(), "payload rule parent does not exist: {parent}");
-                if let Some(target) = target { target.insert(key, value.clone()); }
+                ensure!(
+                    target.is_some(),
+                    "payload rule parent does not exist: {parent}"
+                );
+                if let Some(target) = target {
+                    target.insert(key, value.clone());
+                }
             }
         }
         for path in &self.remove {
             if let Some((parent, key)) = path.rsplit_once('/') {
                 if let Some(target) = payload.pointer_mut(parent).and_then(Value::as_object_mut) {
                     target.remove(&key.replace("~1", "/").replace("~0", "~"));
-                } else if let Some(target) = payload.pointer_mut(parent).and_then(Value::as_array_mut) {
+                } else if let Some(target) =
+                    payload.pointer_mut(parent).and_then(Value::as_array_mut)
+                {
                     if let Ok(index) = key.parse::<usize>() {
-                        if index < target.len() { target.remove(index); }
+                        if index < target.len() {
+                            target.remove(index);
+                        }
                     }
                 }
             }
@@ -54,9 +69,15 @@ mod tests {
 
     #[test]
     fn explicit_values_and_removal_override_built_in_defaults() {
-        let rules: PayloadRules = serde_json::from_value(json!({"set":{"/temperature":0,"/reasoning/effort":"low"},"remove":["/store"]})).unwrap();
+        let rules: PayloadRules = serde_json::from_value(
+            json!({"set":{"/temperature":0,"/reasoning/effort":"low"},"remove":["/store"]}),
+        )
+        .unwrap();
         let mut payload = json!({"temperature":1,"reasoning":{"effort":"high"},"store":true});
         rules.apply(&mut payload).unwrap();
-        assert_eq!(payload, json!({"temperature":0,"reasoning":{"effort":"low"}}));
+        assert_eq!(
+            payload,
+            json!({"temperature":0,"reasoning":{"effort":"low"}})
+        );
     }
 }

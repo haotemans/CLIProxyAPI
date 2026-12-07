@@ -1,8 +1,17 @@
 use std::{sync::atomic::Ordering, time::Instant};
 
 use anyhow::{ensure, Result};
-use axum::{body::Body, extract::{Path, State}, http::{header, HeaderMap, StatusCode}, response::Response, Json};
-use cpa_core::{accounts::Protocol, usage::{Event, Usage}};
+use axum::{
+    body::Body,
+    extract::{Path, State},
+    http::{header, HeaderMap, StatusCode},
+    response::Response,
+    Json,
+};
+use cpa_core::{
+    accounts::Protocol,
+    usage::{Event, Usage},
+};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 use url::Url;
@@ -12,102 +21,276 @@ use crate::{error::ApiError, stream::Observer, AppState};
 pub fn validate_base_url(base: &str) -> Result<Url> {
     let url = Url::parse(base)?;
     let loopback = url.host_str().is_some_and(|host| {
-        host == "localhost" || host == "[::1]" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+        host == "localhost"
+            || host == "[::1]"
+            || host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
     });
-    ensure!(url.scheme() == "https" || (url.scheme() == "http" && loopback), "HTTPS required outside loopback");
-    ensure!(url.host().is_some() && url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none(), "invalid base URL");
+    ensure!(
+        url.scheme() == "https" || (url.scheme() == "http" && loopback),
+        "HTTPS required outside loopback"
+    );
+    ensure!(
+        url.host().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none(),
+        "invalid base URL"
+    );
     Ok(url)
 }
 
 pub async fn models(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let accounts = state.accounts.list().await.map_err(ApiError::internal)?;
-    let mut models: Vec<_> = accounts.into_iter().filter(|a| a.enabled).flat_map(|a| a.models).collect();
+    let mut models: Vec<_> = accounts
+        .into_iter()
+        .filter(|a| a.enabled)
+        .flat_map(|a| a.models)
+        .collect();
     models.sort();
     models.dedup();
-    Ok(Json(json!({"object":"list","data":models.into_iter().map(|model| json!({"id":model,"object":"model","owned_by":"configured"})).collect::<Vec<_>>()})))
+    Ok(Json(
+        json!({"object":"list","data":models.into_iter().map(|model| json!({"id":model,"object":"model","owned_by":"configured"})).collect::<Vec<_>>()}),
+    ))
 }
 
-pub async fn openai_chat(State(state): State<AppState>, headers: HeaderMap, Json(payload): Json<Value>) -> Result<Response, ApiError> {
-    forward(state, headers, payload, Protocol::Openai, "chat/completions", None).await
+pub async fn openai_chat(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Response, ApiError> {
+    forward(
+        state,
+        headers,
+        payload,
+        Protocol::Openai,
+        "chat/completions",
+        None,
+    )
+    .await
 }
 
-pub async fn openai_responses(State(state): State<AppState>, headers: HeaderMap, Json(payload): Json<Value>) -> Result<Response, ApiError> {
+pub async fn openai_responses(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Response, ApiError> {
     forward(state, headers, payload, Protocol::Openai, "responses", None).await
 }
 
-pub async fn anthropic_messages(State(state): State<AppState>, headers: HeaderMap, Json(payload): Json<Value>) -> Result<Response, ApiError> {
-    forward(state, headers, payload, Protocol::Anthropic, "messages", None).await
+pub async fn anthropic_messages(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Response, ApiError> {
+    forward(
+        state,
+        headers,
+        payload,
+        Protocol::Anthropic,
+        "messages",
+        None,
+    )
+    .await
 }
 
-pub async fn anthropic_count(State(state): State<AppState>, headers: HeaderMap, Json(payload): Json<Value>) -> Result<Response, ApiError> {
-    forward(state, headers, payload, Protocol::Anthropic, "messages/count_tokens", None).await
+pub async fn anthropic_count(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Response, ApiError> {
+    forward(
+        state,
+        headers,
+        payload,
+        Protocol::Anthropic,
+        "messages/count_tokens",
+        None,
+    )
+    .await
 }
 
-pub async fn gemini(State(state): State<AppState>, Path(action): Path<String>, headers: HeaderMap, Json(payload): Json<Value>) -> Result<Response, ApiError> {
-    let (model, operation) = action.split_once(':').ok_or(ApiError(StatusCode::BAD_REQUEST, "expected model:action"))?;
-    if model.is_empty() || !model.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) || !matches!(operation, "generateContent" | "streamGenerateContent" | "countTokens") {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "unsupported Gemini action"));
+pub async fn gemini(
+    State(state): State<AppState>,
+    Path(action): Path<String>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Response, ApiError> {
+    let (model, operation) = action
+        .split_once(':')
+        .ok_or(ApiError(StatusCode::BAD_REQUEST, "expected model:action"))?;
+    if model.is_empty()
+        || !model
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        || !matches!(
+            operation,
+            "generateContent" | "streamGenerateContent" | "countTokens"
+        )
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "unsupported Gemini action",
+        ));
     }
-    let path = format!("models/{action}{}", if operation == "streamGenerateContent" { "?alt=sse" } else { "" });
-    forward(state, headers, payload, Protocol::Gemini, &path, Some(model.to_owned())).await
+    let path = format!(
+        "models/{action}{}",
+        if operation == "streamGenerateContent" {
+            "?alt=sse"
+        } else {
+            ""
+        }
+    );
+    forward(
+        state,
+        headers,
+        payload,
+        Protocol::Gemini,
+        &path,
+        Some(model.to_owned()),
+    )
+    .await
 }
 
-fn build_payload(mut payload: Value, protocol: Protocol, path: &str, rules: &cpa_core::payload::PayloadRules) -> Result<Value> {
+fn build_payload(
+    mut payload: Value,
+    protocol: Protocol,
+    path: &str,
+    rules: &cpa_core::payload::PayloadRules,
+) -> Result<Value> {
     ensure!(payload.is_object(), "request must be a JSON object");
-    if protocol == Protocol::Openai && path == "chat/completions" && payload.get("stream").and_then(Value::as_bool) == Some(true) {
+    if protocol == Protocol::Openai
+        && path == "chat/completions"
+        && payload.get("stream").and_then(Value::as_bool) == Some(true)
+    {
         let object = payload.as_object_mut().expect("validated object");
-        if !object.contains_key("stream_options") { object.insert("stream_options".into(), json!({"include_usage":true})); }
+        if !object.contains_key("stream_options") {
+            object.insert("stream_options".into(), json!({"include_usage":true}));
+        }
     }
     rules.apply(&mut payload)?;
     Ok(payload)
 }
 
-async fn forward(state: AppState, headers: HeaderMap, payload: Value, protocol: Protocol, path: &str, path_model: Option<String>) -> Result<Response, ApiError> {
-    let model = path_model.or_else(|| payload.get("model").and_then(Value::as_str).map(str::to_owned))
+async fn forward(
+    state: AppState,
+    headers: HeaderMap,
+    payload: Value,
+    protocol: Protocol,
+    path: &str,
+    path_model: Option<String>,
+) -> Result<Response, ApiError> {
+    let model = path_model
+        .or_else(|| {
+            payload
+                .get("model")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
         .ok_or(ApiError(StatusCode::BAD_REQUEST, "model is required"))?;
-    let accounts: Vec<_> = state.accounts.list().await.map_err(ApiError::internal)?.into_iter()
-        .filter(|a| a.enabled && a.protocol == protocol && a.models.contains(&model)).collect();
-    if accounts.is_empty() { return Err(ApiError(StatusCode::NOT_FOUND, "no enabled API-key account for this model and protocol")); }
+    let accounts: Vec<_> = state
+        .accounts
+        .list()
+        .await
+        .map_err(ApiError::internal)?
+        .into_iter()
+        .filter(|a| a.enabled && a.protocol == protocol && a.models.contains(&model))
+        .collect();
+    if accounts.is_empty() {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "no enabled API-key account for this model and protocol",
+        ));
+    }
     let account = &accounts[state.sequence.fetch_add(1, Ordering::Relaxed) % accounts.len()];
-    let payload = build_payload(payload, protocol, path, &account.payload)
-        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid request or configured payload rule"))?;
+    let payload = build_payload(payload, protocol, path, &account.payload).map_err(|_| {
+        ApiError(
+            StatusCode::BAD_REQUEST,
+            "invalid request or configured payload rule",
+        )
+    })?;
     // No business-payload changes are permitted below this point.
-    let secret = state.accounts.secret(account.id.clone()).await.map_err(ApiError::internal)?;
+    let secret = state
+        .accounts
+        .secret(account.id.clone())
+        .await
+        .map_err(ApiError::internal)?;
     let url = format!("{}/{}", account.base_url.trim_end_matches('/'), path);
-    let mut request = state.client.post(url).json(&payload).header(header::ACCEPT_ENCODING, "identity");
+    let mut request = state
+        .client
+        .post(url)
+        .json(&payload)
+        .header(header::ACCEPT_ENCODING, "identity");
     match protocol {
-        Protocol::Openai => { request = request.bearer_auth(&*secret); }
-        Protocol::Anthropic => {
-            request = request.header("x-api-key", &*secret).header("anthropic-version", "2023-06-01");
-            if let Some(beta) = headers.get("anthropic-beta") { request = request.header("anthropic-beta", beta); }
+        Protocol::Openai => {
+            request = request.bearer_auth(&*secret);
         }
-        Protocol::Gemini => { request = request.header("x-goog-api-key", &*secret); }
+        Protocol::Anthropic => {
+            request = request
+                .header("x-api-key", &*secret)
+                .header("anthropic-version", "2023-06-01");
+            if let Some(beta) = headers.get("anthropic-beta") {
+                request = request.header("anthropic-beta", beta);
+            }
+        }
+        Protocol::Gemini => {
+            request = request.header("x-goog-api-key", &*secret);
+        }
     }
     let started = Instant::now();
     let mut event = Event {
-        ts: chrono::Utc::now().timestamp_millis(), provider: format!("{protocol:?}").to_lowercase(),
-        account: account.id.clone(), endpoint: path.into(),
-        model: payload.get("model").and_then(Value::as_str).unwrap_or(&model).into(),
-        status: "cancelled".into(), ..Default::default()
+        ts: chrono::Utc::now().timestamp_millis(),
+        provider: format!("{protocol:?}").to_lowercase(),
+        account: account.id.clone(),
+        endpoint: path.into(),
+        model: payload
+            .get("model")
+            .and_then(Value::as_str)
+            .unwrap_or(&model)
+            .into(),
+        status: "cancelled".into(),
+        ..Default::default()
     };
     let upstream = match request.send().await {
         Ok(response) => response,
         Err(_) => {
-            event.status = "error".into(); event.error_kind = "upstream_transport".into();
+            event.status = "error".into();
+            event.error_kind = "upstream_transport".into();
             event.latency_ms = started.elapsed().as_millis().min(i64::MAX as u128) as i64;
-            if let Err(error) = state.usage.record(event).await { tracing::error!(%error, "usage recording failed"); }
-            return Err(ApiError(StatusCode::BAD_GATEWAY, "upstream connection failed"));
+            if let Err(error) = state.usage.record(event).await {
+                tracing::error!(%error, "usage recording failed");
+            }
+            return Err(ApiError(
+                StatusCode::BAD_GATEWAY,
+                "upstream connection failed",
+            ));
         }
     };
     let status = upstream.status();
     let mut response_headers = HeaderMap::new();
     // Forward only representation metadata, never cookies or hop-by-hop headers.
-    for name in [header::CONTENT_TYPE, header::CONTENT_ENCODING, header::CACHE_CONTROL] {
-        if let Some(value) = upstream.headers().get(&name) { response_headers.insert(name, value.clone()); }
+    for name in [
+        header::CONTENT_TYPE,
+        header::CONTENT_ENCODING,
+        header::CACHE_CONTROL,
+    ] {
+        if let Some(value) = upstream.headers().get(&name) {
+            response_headers.insert(name, value.clone());
+        }
     }
-    let sse = upstream.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|s| s.starts_with("text/event-stream"));
+    let sse = upstream
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|s| s.starts_with("text/event-stream"));
     let mut observer = Observer::new(sse);
-    let mut guard = AccountingGuard { event: Some(event), usage: state.usage, started };
+    let mut guard = AccountingGuard {
+        event: Some(event),
+        usage: state.usage,
+        started,
+    };
     let mut upstream_bytes = upstream.bytes_stream();
     let body = async_stream::stream! {
         while let Some(chunk) = upstream_bytes.next().await {
@@ -139,9 +322,13 @@ struct AccountingGuard {
 impl AccountingGuard {
     async fn finish(&mut self, tokens: cpa_core::usage::Tokens, status: &str, error: &str) {
         if let Some(mut event) = self.event.take() {
-            event.tokens = tokens; event.status = status.into(); event.error_kind = error.into();
+            event.tokens = tokens;
+            event.status = status.into();
+            event.error_kind = error.into();
             event.latency_ms = self.started.elapsed().as_millis().min(i64::MAX as u128) as i64;
-            if let Err(error) = self.usage.record(event).await { tracing::error!(%error, "usage recording failed"); }
+            if let Err(error) = self.usage.record(event).await {
+                tracing::error!(%error, "usage recording failed");
+            }
         }
     }
 }
@@ -152,7 +339,9 @@ impl Drop for AccountingGuard {
             event.latency_ms = self.started.elapsed().as_millis().min(i64::MAX as u128) as i64;
             let usage = self.usage.clone();
             tokio::spawn(async move {
-                if let Err(error) = usage.record(event).await { tracing::error!(%error, "cancelled request accounting failed"); }
+                if let Err(error) = usage.record(event).await {
+                    tracing::error!(%error, "cancelled request accounting failed");
+                }
             });
         }
     }
@@ -164,15 +353,28 @@ mod tests {
 
     #[test]
     fn streaming_payload_rules_are_the_final_semantic_barrier() {
-        let rules = serde_json::from_value(json!({"remove":["/stream_options"],"set":{"/temperature":0}})).unwrap();
-        let payload = build_payload(json!({"model":"test","stream":true,"temperature":1}), Protocol::Openai, "chat/completions", &rules).unwrap();
+        let rules =
+            serde_json::from_value(json!({"remove":["/stream_options"],"set":{"/temperature":0}}))
+                .unwrap();
+        let payload = build_payload(
+            json!({"model":"test","stream":true,"temperature":1}),
+            Protocol::Openai,
+            "chat/completions",
+            &rules,
+        )
+        .unwrap();
         assert!(payload.get("stream_options").is_none());
         assert_eq!(payload["temperature"], 0);
     }
 
     #[test]
     fn upstream_url_rejects_credentials_and_cleartext_remote_hosts() {
-        for url in ["http://example.com/v1", "https://token@example.com/v1", "https://example.com/v1?key=secret", "file:///tmp/test"] {
+        for url in [
+            "http://example.com/v1",
+            "https://token@example.com/v1",
+            "https://example.com/v1?key=secret",
+            "file:///tmp/test",
+        ] {
             assert!(validate_base_url(url).is_err());
         }
         assert!(validate_base_url("http://127.0.0.1:1234/v1").is_ok());

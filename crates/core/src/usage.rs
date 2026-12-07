@@ -15,21 +15,47 @@ pub struct Tokens {
 
 impl Tokens {
     pub fn observe(&mut self, value: &Value) {
-        let usage = value.get("usage")
+        let usage = value
+            .get("usage")
             .or_else(|| value.pointer("/response/usage"))
             .or_else(|| value.pointer("/message/usage"))
             .or_else(|| value.get("usageMetadata"));
         let Some(usage) = usage else { return };
         fn read(value: &Value, names: &[&str]) -> Option<i64> {
-            names.iter().find_map(|name| value.get(name).and_then(Value::as_i64).filter(|n| *n >= 0))
+            names
+                .iter()
+                .find_map(|name| value.get(name).and_then(Value::as_i64).filter(|n| *n >= 0))
         }
-        self.input = read(usage, &["input_tokens", "prompt_tokens", "promptTokenCount"]).or(self.input);
-        self.output = read(usage, &["output_tokens", "completion_tokens", "candidatesTokenCount"]).or(self.output);
-        self.cached = usage.pointer("/prompt_tokens_details/cached_tokens").and_then(Value::as_i64)
-            .or_else(|| usage.pointer("/input_tokens_details/cached_tokens").and_then(Value::as_i64))
-            .or_else(|| read(usage, &["cache_read_input_tokens", "cachedContentTokenCount"])).or(self.cached);
-        self.total = read(usage, &["total_tokens", "totalTokenCount"])
-            .or_else(|| self.input.zip(self.output).map(|(a, b)| a.saturating_add(b)));
+        self.input = read(
+            usage,
+            &["input_tokens", "prompt_tokens", "promptTokenCount"],
+        )
+        .or(self.input);
+        self.output = read(
+            usage,
+            &["output_tokens", "completion_tokens", "candidatesTokenCount"],
+        )
+        .or(self.output);
+        self.cached = usage
+            .pointer("/prompt_tokens_details/cached_tokens")
+            .and_then(Value::as_i64)
+            .or_else(|| {
+                usage
+                    .pointer("/input_tokens_details/cached_tokens")
+                    .and_then(Value::as_i64)
+            })
+            .or_else(|| {
+                read(
+                    usage,
+                    &["cache_read_input_tokens", "cachedContentTokenCount"],
+                )
+            })
+            .or(self.cached);
+        self.total = read(usage, &["total_tokens", "totalTokenCount"]).or_else(|| {
+            self.input
+                .zip(self.output)
+                .map(|(a, b)| a.saturating_add(b))
+        });
     }
 }
 
@@ -68,10 +94,16 @@ impl UsageQuery {
             self.from = Some(now - 86_400_000);
             self.to = Some(now);
         }
-        ensure!(self.from.is_none_or(|n| n >= 0) && self.to.is_none_or(|n| n >= 0), "timestamps must be Unix milliseconds");
+        ensure!(
+            self.from.is_none_or(|n| n >= 0) && self.to.is_none_or(|n| n >= 0),
+            "timestamps must be Unix milliseconds"
+        );
         if let (Some(from), Some(to)) = (self.from, self.to) {
             ensure!(from <= to, "from must not be after to");
-            ensure!(to - from <= 366 * 86_400_000, "time window exceeds 366 days");
+            ensure!(
+                to - from <= 366 * 86_400_000,
+                "time window exceeds 366 days"
+            );
         }
         self.page = Some(self.page.unwrap_or(1).max(1));
         self.page_size = Some(self.page_size.unwrap_or(50).clamp(1, 200));
@@ -81,9 +113,20 @@ impl UsageQuery {
     fn filters(&self) -> (String, Vec<SqlValue>) {
         let mut terms = vec!["1=1".to_owned()];
         let mut args = vec![];
-        if let Some(from) = self.from { terms.push("ts_ms >= ?".into()); args.push(from.into()); }
-        if let Some(to) = self.to { terms.push("ts_ms <= ?".into()); args.push(to.into()); }
-        for (column, value) in [("provider", &self.provider), ("auth_file", &self.auth_file), ("model", &self.model), ("status", &self.status)] {
+        if let Some(from) = self.from {
+            terms.push("ts_ms >= ?".into());
+            args.push(from.into());
+        }
+        if let Some(to) = self.to {
+            terms.push("ts_ms <= ?".into());
+            args.push(to.into());
+        }
+        for (column, value) in [
+            ("provider", &self.provider),
+            ("auth_file", &self.auth_file),
+            ("model", &self.model),
+            ("status", &self.status),
+        ] {
             if let Some(value) = value.as_ref().filter(|v| !v.is_empty()) {
                 terms.push(format!("{column} = ?"));
                 args.push(value.clone().into());
@@ -109,7 +152,10 @@ impl Usage {
 
     pub async fn summary(&self, query: UsageQuery) -> Result<Value> {
         let key = match query.group_by.as_deref().unwrap_or("provider") {
-            "provider" => "provider", "model" => "model", "auth_file" => "auth_file", "api_key" => "api_key",
+            "provider" => "provider",
+            "model" => "model",
+            "auth_file" => "auth_file",
+            "api_key" => "api_key",
             "day" => "strftime('%Y-%m-%d', ts_ms / 1000, 'unixepoch')",
             _ => anyhow::bail!("invalid group_by"),
         };
@@ -124,10 +170,15 @@ impl Usage {
 
     pub async fn series(&self, query: UsageQuery) -> Result<Value> {
         let key = match query.group_by.as_deref().unwrap_or("provider") {
-            "provider" => "provider", "model" => "model", "auth_file" => "auth_file", _ => anyhow::bail!("invalid series group_by"),
+            "provider" => "provider",
+            "model" => "model",
+            "auth_file" => "auth_file",
+            _ => anyhow::bail!("invalid series group_by"),
         };
         let pattern = match query.interval.as_deref().unwrap_or("day") {
-            "day" => "%Y-%m-%d", "hour" => "%Y-%m-%dT%H:00", _ => anyhow::bail!("invalid interval"),
+            "day" => "%Y-%m-%d",
+            "hour" => "%Y-%m-%dT%H:00",
+            _ => anyhow::bail!("invalid interval"),
         };
         self.0.run(move |db| {
             let (filter, args) = query.filters();
@@ -152,7 +203,11 @@ impl Usage {
 
 fn json_rows(db: &rusqlite::Connection, sql: &str, args: &[SqlValue]) -> Result<Vec<Value>> {
     let mut statement = db.prepare(sql)?;
-    let columns: Vec<String> = statement.column_names().into_iter().map(str::to_owned).collect();
+    let columns: Vec<String> = statement
+        .column_names()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     let mut rows = statement.query(params_from_iter(args))?;
     let mut result = vec![];
     while let Some(row) = rows.next()? {
@@ -182,14 +237,48 @@ mod tests {
     async fn stats_preserve_unknown_usage_and_parameterize_filters() {
         let db = Database::open(":memory:").await.unwrap();
         let usage = Usage(db);
-        usage.record(Event {ts:1000, provider:"openai".into(), account:"account-a".into(), status:"ok".into(),tokens:Tokens{input:Some(10),output:Some(5),total:Some(15),..Default::default()},..Default::default()}).await.unwrap();
-        usage.record(Event {ts:2000, provider:"openai".into(), account:"account-a".into(), status:"error".into(),..Default::default()}).await.unwrap();
-        let query = UsageQuery {from:Some(0),to:Some(3000),group_by:Some("auth_file".into()),..Default::default()}.normalize(3000).unwrap();
+        usage
+            .record(Event {
+                ts: 1000,
+                provider: "openai".into(),
+                account: "account-a".into(),
+                status: "ok".into(),
+                tokens: Tokens {
+                    input: Some(10),
+                    output: Some(5),
+                    total: Some(15),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        usage
+            .record(Event {
+                ts: 2000,
+                provider: "openai".into(),
+                account: "account-a".into(),
+                status: "error".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let query = UsageQuery {
+            from: Some(0),
+            to: Some(3000),
+            group_by: Some("auth_file".into()),
+            ..Default::default()
+        }
+        .normalize(3000)
+        .unwrap();
         let summary = usage.summary(query.clone()).await.unwrap();
         assert_eq!(summary["totals"]["requests"], 2);
         assert_eq!(summary["totals"]["total_tokens"], 15);
         assert_eq!(summary["totals"]["unmetered_requests"], 1);
-        let injected = UsageQuery {provider:Some("' OR 1=1 --".into()),..query};
+        let injected = UsageQuery {
+            provider: Some("' OR 1=1 --".into()),
+            ..query
+        };
         assert_eq!(usage.events(injected).await.unwrap()["total"], 0);
     }
 
@@ -205,8 +294,20 @@ mod tests {
 
     #[test]
     fn invalid_windows_and_pagination_are_deterministic() {
-        assert!(UsageQuery {from:Some(2),to:Some(1),..Default::default()}.normalize(10).is_err());
-        let query = UsageQuery {page:Some(0),page_size:Some(u32::MAX),..Default::default()}.normalize(100_000_000).unwrap();
+        assert!(UsageQuery {
+            from: Some(2),
+            to: Some(1),
+            ..Default::default()
+        }
+        .normalize(10)
+        .is_err());
+        let query = UsageQuery {
+            page: Some(0),
+            page_size: Some(u32::MAX),
+            ..Default::default()
+        }
+        .normalize(100_000_000)
+        .unwrap();
         assert_eq!(query.page, Some(1));
         assert_eq!(query.page_size, Some(200));
     }

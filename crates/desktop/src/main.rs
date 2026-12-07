@@ -7,7 +7,10 @@ use cpa_core::config::Config;
 async fn main() -> Result<()> {
     let path = std::env::var("CPA_CONFIG").unwrap_or_else(|_| "rust/config.toml".into());
     let mut config = Config::load(std::path::Path::new(&path))?;
-    ensure!(config.listen.ip().is_loopback(), "desktop service must bind to loopback");
+    ensure!(
+        config.listen.ip().is_loopback(),
+        "desktop service must bind to loopback"
+    );
     // Each desktop process owns its service and chooses a free local port.
     config.listen.set_port(0);
     let state = cpa_server::AppState::from_config(&config).await?;
@@ -16,7 +19,10 @@ async fn main() -> Result<()> {
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let service = tokio::spawn(async move {
         axum::serve(listener, cpa_server::router(state))
-            .with_graceful_shutdown(async { let _ = stopped.await; }).await
+            .with_graceful_shutdown(async {
+                let _ = stopped.await;
+            })
+            .await
     });
     let application = tauri::Builder::default()
         .setup(move |app| {
@@ -39,4 +45,3 @@ async fn main() -> Result<()> {
     application?;
     Ok(())
 }
-

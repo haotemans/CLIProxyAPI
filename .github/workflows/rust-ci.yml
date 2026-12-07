@@ -7,6 +7,7 @@ on:
       - 'Cargo.lock'
       - 'crates/**'
       - 'rust/**'
+      - 'scripts/rust-icons.mjs'
       - 'agent.md'
       - '.github/workflows/rust-ci.yml'
   pull_request:

@@ -14,23 +14,43 @@ pub struct Observer {
 
 impl Observer {
     pub fn new(sse: bool) -> Self {
-        Self { tokens: Tokens::default(), sse, line: vec![], data: vec![], skip_line: false, skip_event: false }
+        Self {
+            tokens: Tokens::default(),
+            sse,
+            line: vec![],
+            data: vec![],
+            skip_line: false,
+            skip_event: false,
+        }
     }
 
     pub fn feed(&mut self, bytes: &[u8]) {
         if !self.sse {
-            if self.data.len().saturating_add(bytes.len()) <= OBSERVATION_LIMIT && !self.skip_event { self.data.extend(bytes); }
-            else { self.data.clear(); self.skip_event = true; }
+            if self.data.len().saturating_add(bytes.len()) <= OBSERVATION_LIMIT && !self.skip_event
+            {
+                self.data.extend(bytes);
+            } else {
+                self.data.clear();
+                self.skip_event = true;
+            }
             return;
         }
         for byte in bytes {
             if *byte == b'\n' {
-                if !self.skip_line { self.process_line(); }
+                if !self.skip_line {
+                    self.process_line();
+                }
                 self.line.clear();
                 self.skip_line = false;
             } else if !self.skip_line {
-                if self.line.len() < OBSERVATION_LIMIT { self.line.push(*byte); }
-                else { self.line.clear(); self.skip_line = true; self.skip_event = true; self.data.clear(); }
+                if self.line.len() < OBSERVATION_LIMIT {
+                    self.line.push(*byte);
+                } else {
+                    self.line.clear();
+                    self.skip_line = true;
+                    self.skip_event = true;
+                    self.data.clear();
+                }
             }
         }
     }
@@ -38,25 +58,38 @@ impl Observer {
     fn process_line(&mut self) {
         let line = self.line.strip_suffix(b"\r").unwrap_or(&self.line);
         if line.is_empty() {
-            if !self.skip_event { self.observe(); }
+            if !self.skip_event {
+                self.observe();
+            }
             self.data.clear();
             self.skip_event = false;
         } else if let Some(data) = line.strip_prefix(b"data:") {
             let data = data.strip_prefix(b" ").unwrap_or(data);
-            if !self.skip_event && self.data.len().saturating_add(data.len() + 1) <= OBSERVATION_LIMIT {
+            if !self.skip_event
+                && self.data.len().saturating_add(data.len() + 1) <= OBSERVATION_LIMIT
+            {
                 self.data.extend_from_slice(data);
                 self.data.push(b'\n');
-            } else { self.data.clear(); self.skip_event = true; }
+            } else {
+                self.data.clear();
+                self.skip_event = true;
+            }
         }
     }
 
     fn observe(&mut self) {
-        if let Ok(value) = serde_json::from_slice(&self.data) { self.tokens.observe(&value); }
+        if let Ok(value) = serde_json::from_slice(&self.data) {
+            self.tokens.observe(&value);
+        }
     }
 
     pub fn finish(&mut self) {
-        if self.sse && !self.line.is_empty() && !self.skip_line { self.process_line(); }
-        if !self.skip_event { self.observe(); }
+        if self.sse && !self.line.is_empty() && !self.skip_line {
+            self.process_line();
+        }
+        if !self.skip_event {
+            self.observe();
+        }
     }
 }
 
@@ -85,4 +118,3 @@ mod tests {
         assert!(observer.line.len() <= OBSERVATION_LIMIT);
     }
 }
-

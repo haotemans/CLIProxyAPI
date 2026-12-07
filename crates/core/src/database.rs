@@ -1,4 +1,7 @@
-use std::{path::Path, sync::{Arc, Mutex}};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+};
 
 use anyhow::{anyhow, Context, Result};
 use rusqlite::Connection;
@@ -16,7 +19,9 @@ impl Database {
             let connection = Connection::open(path).context("open SQLite database")?;
             connection.execute_batch(include_str!("schema.sql"))?;
             Ok(Self(Arc::new(Mutex::new(connection))))
-        }).await.context("database worker failed")?
+        })
+        .await
+        .context("database worker failed")?
     }
 
     pub async fn run<F, T>(&self, action: F) -> Result<T>
@@ -26,9 +31,12 @@ impl Database {
     {
         let inner = self.0.clone();
         tokio::task::spawn_blocking(move || {
-            let mut connection = inner.lock().map_err(|_| anyhow!("database lock poisoned"))?;
+            let mut connection = inner
+                .lock()
+                .map_err(|_| anyhow!("database lock poisoned"))?;
             action(&mut connection)
-        }).await.context("database worker failed")?
+        })
+        .await
+        .context("database worker failed")?
     }
 }
-

@@ -4,4 +4,3 @@ pub mod database;
 pub mod payload;
 pub mod usage;
 pub mod vault;
-

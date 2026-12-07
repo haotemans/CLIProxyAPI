@@ -3,6 +3,7 @@ let key = '';
 let accounts = [];
 let deleting = null;
 let generation = 0;
+let usageGeneration = 0;
 
 const number = (value) => value == null ? '未知' : Number(value).toLocaleString('zh-CN');
 const status = (message) => { $('status').textContent = message; };
@@ -81,10 +82,11 @@ function queryWindow(days) {
 }
 
 async function loadUsage(currentGeneration) {
+  const usageRequest = ++usageGeneration;
   const query = queryWindow(Number($('range').value));
   query.set('group_by', $('group').value);
   const summary = await api(`/usage/summary?${query}`);
-  if (currentGeneration !== generation) return;
+  if (currentGeneration !== generation || usageRequest !== usageGeneration) return;
   const names = new Map(accounts.map((a) => [a.id, a.name]));
   $('usage-body').replaceChildren(...summary.rows.map((bucket) => {
     const row = document.createElement('tr');
@@ -144,7 +146,7 @@ $('logout').addEventListener('click', () => {
 $('refresh').addEventListener('click', () => refresh().catch((error) => status(error.message)));
 $('search').addEventListener('input', renderAccounts);
 $('protocol-filter').addEventListener('change', renderAccounts);
-for (const id of ['range', 'group']) $(id).addEventListener('change', () => loadUsage(++generation).catch((error) => status(error.message)));
+for (const id of ['range', 'group']) $(id).addEventListener('change', () => loadUsage(generation).catch((error) => status(error.message)));
 for (const button of document.querySelectorAll('[data-view]')) button.addEventListener('click', () => {
   const view = button.dataset.view;
   $('accounts-view').hidden = view !== 'accounts';
