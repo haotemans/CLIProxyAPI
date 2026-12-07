@@ -7,13 +7,20 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::{codex::{CodexProfile, CodexQuota, CodexTokens, CredentialKind}, database::Database, payload::PayloadRules, vault::Vault};
+use crate::{
+    codex::{CodexProfile, CodexQuota, CodexTokens, CredentialKind},
+    database::Database,
+    payload::PayloadRules,
+    vault::Vault,
+};
 
 #[derive(Debug)]
 pub struct DuplicateCodexAccount;
 
 impl std::fmt::Display for DuplicateCodexAccount {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("Codex account already imported") }
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Codex account already imported")
+    }
 }
 
 impl std::error::Error for DuplicateCodexAccount {}
@@ -153,7 +160,8 @@ impl Accounts {
     pub async fn set_enabled(&self, id: String, enabled: bool) -> Result<Option<Account>> {
         self.database
             .run(move |db| {
-                let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                let transaction =
+                    db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                 let metadata: Option<String> = transaction
                     .query_row("SELECT metadata FROM accounts WHERE id=?1", [&id], |r| {
                         r.get(0)
@@ -186,11 +194,18 @@ impl Accounts {
         let sealed = self
             .database
             .run(move |db| {
-                let (metadata, secret) = db.query_row("SELECT metadata, secret FROM accounts WHERE id=?1", [lookup], |r| {
-                    Ok((r.get::<_, String>(0)?,r.get::<_, Vec<u8>>(1)?))
-                }).context("credential not found")?;
+                let (metadata, secret) = db
+                    .query_row(
+                        "SELECT metadata, secret FROM accounts WHERE id=?1",
+                        [lookup],
+                        |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)),
+                    )
+                    .context("credential not found")?;
                 let account: Account = serde_json::from_str(&metadata)?;
-                ensure!(account.credential_kind == CredentialKind::ApiKey, "not an API-key credential");
+                ensure!(
+                    account.credential_kind == CredentialKind::ApiKey,
+                    "not an API-key credential"
+                );
                 Ok(secret)
             })
             .await?;
@@ -201,27 +216,59 @@ impl Accounts {
     }
 
     pub async fn get(&self, id: String) -> Result<Option<Account>> {
-        self.database.run(move |db| {
-            let value: Option<String> = db.query_row("SELECT metadata FROM accounts WHERE id=?1", [id], |r| r.get(0)).optional()?;
-            value.map(|s| serde_json::from_str(&s).map_err(Into::into)).transpose()
-        }).await
+        self.database
+            .run(move |db| {
+                let value: Option<String> = db
+                    .query_row("SELECT metadata FROM accounts WHERE id=?1", [id], |r| {
+                        r.get(0)
+                    })
+                    .optional()?;
+                value
+                    .map(|s| serde_json::from_str(&s).map_err(Into::into))
+                    .transpose()
+            })
+            .await
     }
 
-    pub async fn create_codex(&self, name: String, note: String, tokens: CodexTokens, profile: CodexProfile) -> Result<Account> {
-        ensure!(!name.trim().is_empty() && name.len() <= 200, "invalid account name");
+    pub async fn create_codex(
+        &self,
+        name: String,
+        note: String,
+        tokens: CodexTokens,
+        profile: CodexProfile,
+    ) -> Result<Account> {
+        ensure!(
+            !name.trim().is_empty() && name.len() <= 200,
+            "invalid account name"
+        );
         crate::codex::validate_tokens(&tokens)?;
         let now = Utc::now().timestamp_millis();
         let account = Account {
-            id:Uuid::new_v4().to_string(),name:name.trim().into(),protocol:Protocol::Openai,
-            base_url:"https://chatgpt.com/backend-api/codex".into(),models:vec![],enabled:true,note,
-            created_at:now,updated_at:now,payload:PayloadRules::default(),
-            credential_kind:CredentialKind::CodexOauth,credential_revision:1,codex:Some(profile),quota:None,
+            id: Uuid::new_v4().to_string(),
+            name: name.trim().into(),
+            protocol: Protocol::Openai,
+            base_url: "https://chatgpt.com/backend-api/codex".into(),
+            models: vec![],
+            enabled: true,
+            note,
+            created_at: now,
+            updated_at: now,
+            payload: PayloadRules::default(),
+            credential_kind: CredentialKind::CodexOauth,
+            credential_revision: 1,
+            codex: Some(profile),
+            quota: None,
         };
         let raw = Zeroizing::new(serde_json::to_vec(&tokens)?);
         let sealed = self.vault.seal(&account.id, &raw)?;
         let id = account.id.clone();
         let metadata = serde_json::to_string(&account)?;
-        let identity = account.codex.as_ref().context("missing Codex identity")?.account_id.clone();
+        let identity = account
+            .codex
+            .as_ref()
+            .context("missing Codex identity")?
+            .account_id
+            .clone();
         self.database.run(move |db| {
             let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let exists: bool = transaction.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE json_extract(metadata,'$.credential_kind')='codex_oauth' AND json_extract(metadata,'$.codex.account_id')=?1)",[identity],|row|row.get(0))?;
@@ -234,20 +281,41 @@ impl Accounts {
     }
 
     pub async fn codex_snapshot(&self, id: String) -> Result<Option<(Account, CodexTokens)>> {
-        let result = self.database.run(move |db| {
-            Ok(db.query_row("SELECT metadata,secret FROM accounts WHERE id=?1", [id], |r| Ok((r.get::<_,String>(0)?,r.get::<_,Vec<u8>>(1)?))).optional()?)
-        }).await?;
-        let Some((metadata,sealed)) = result else { return Ok(None) };
+        let result = self
+            .database
+            .run(move |db| {
+                Ok(db
+                    .query_row(
+                        "SELECT metadata,secret FROM accounts WHERE id=?1",
+                        [id],
+                        |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)),
+                    )
+                    .optional()?)
+            })
+            .await?;
+        let Some((metadata, sealed)) = result else {
+            return Ok(None);
+        };
         let account: Account = serde_json::from_str(&metadata)?;
-        ensure!(account.credential_kind == CredentialKind::CodexOauth, "not a Codex OAuth account");
+        ensure!(
+            account.credential_kind == CredentialKind::CodexOauth,
+            "not a Codex OAuth account"
+        );
         let raw = self.vault.open(&account.id, &sealed)?;
         let tokens: CodexTokens = serde_json::from_slice(&raw)?;
-        Ok(Some((account,tokens)))
+        Ok(Some((account, tokens)))
     }
 
     // Merge public metadata under the same transaction as the credential CAS.
     // Concurrent enable/disable edits survive; deleted accounts cannot reappear.
-    pub async fn replace_codex(&self, id: String, revision: u64, tokens: CodexTokens, profile: CodexProfile, owner: String) -> Result<Option<Account>> {
+    pub async fn replace_codex(
+        &self,
+        id: String,
+        revision: u64,
+        tokens: CodexTokens,
+        profile: CodexProfile,
+        owner: String,
+    ) -> Result<Option<Account>> {
         crate::codex::validate_tokens(&tokens)?;
         let raw = Zeroizing::new(serde_json::to_vec(&tokens)?);
         let sealed = self.vault.seal(&id, &raw)?;
@@ -269,22 +337,51 @@ impl Accounts {
         }).await
     }
 
-    pub async fn save_quota(&self, id: String, revision: u64, quota: CodexQuota) -> Result<Option<CodexQuota>> {
-        self.database.run(move |db| {
-            let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            let current: Option<String> = transaction.query_row("SELECT metadata FROM accounts WHERE id=?1", [&id], |r|r.get(0)).optional()?;
-            let Some(current) = current else { return Ok(None) };
-            let mut account: Account = serde_json::from_str(&current)?;
-            if account.credential_revision != revision || account.credential_kind != CredentialKind::CodexOauth { return Ok(None); }
-            if let Some(latest) = account.quota.as_ref().filter(|q| q.observed_at > quota.observed_at) { return Ok(Some(latest.clone())); }
-            if let Some(profile) = account.codex.as_mut() {
-                if let Some(plan) = &quota.plan_type { profile.plan_type = Some(plan.clone()); }
-            }
-            account.quota = Some(quota.clone());
-            transaction.execute("UPDATE accounts SET metadata=?1 WHERE id=?2",params![serde_json::to_string(&account)?,id])?;
-            transaction.commit()?;
-            Ok(Some(quota))
-        }).await
+    pub async fn save_quota(
+        &self,
+        id: String,
+        revision: u64,
+        quota: CodexQuota,
+    ) -> Result<Option<CodexQuota>> {
+        self.database
+            .run(move |db| {
+                let transaction =
+                    db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                let current: Option<String> = transaction
+                    .query_row("SELECT metadata FROM accounts WHERE id=?1", [&id], |r| {
+                        r.get(0)
+                    })
+                    .optional()?;
+                let Some(current) = current else {
+                    return Ok(None);
+                };
+                let mut account: Account = serde_json::from_str(&current)?;
+                if account.credential_revision != revision
+                    || account.credential_kind != CredentialKind::CodexOauth
+                {
+                    return Ok(None);
+                }
+                if let Some(latest) = account
+                    .quota
+                    .as_ref()
+                    .filter(|q| q.observed_at > quota.observed_at)
+                {
+                    return Ok(Some(latest.clone()));
+                }
+                if let Some(profile) = account.codex.as_mut() {
+                    if let Some(plan) = &quota.plan_type {
+                        profile.plan_type = Some(plan.clone());
+                    }
+                }
+                account.quota = Some(quota.clone());
+                transaction.execute(
+                    "UPDATE accounts SET metadata=?1 WHERE id=?2",
+                    params![serde_json::to_string(&account)?, id],
+                )?;
+                transaction.commit()?;
+                Ok(Some(quota))
+            })
+            .await
     }
 
     pub async fn acquire_refresh_lease(&self, id: String, now: i64) -> Result<Option<String>> {
@@ -296,9 +393,14 @@ impl Accounts {
     }
 
     pub async fn release_refresh_lease(&self, id: String, owner: String) -> Result<()> {
-        self.database.run(move |db| {
-            db.execute("DELETE FROM credential_refresh_leases WHERE account_id=?1 AND owner=?2",params![id,owner])?;
-            Ok(())
-        }).await
+        self.database
+            .run(move |db| {
+                db.execute(
+                    "DELETE FROM credential_refresh_leases WHERE account_id=?1 AND owner=?2",
+                    params![id, owner],
+                )?;
+                Ok(())
+            })
+            .await
     }
 }

@@ -197,7 +197,12 @@ async fn forward(
         .await
         .map_err(ApiError::internal)?
         .into_iter()
-        .filter(|a| a.enabled && a.credential_kind == CredentialKind::ApiKey && a.protocol == protocol && a.models.contains(&model))
+        .filter(|a| {
+            a.enabled
+                && a.credential_kind == CredentialKind::ApiKey
+                && a.protocol == protocol
+                && a.models.contains(&model)
+        })
         .collect();
     if accounts.is_empty() {
         return Err(ApiError(

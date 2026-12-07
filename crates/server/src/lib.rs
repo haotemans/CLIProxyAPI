@@ -1,5 +1,5 @@
-mod error;
 pub mod codex;
+mod error;
 mod proxy;
 mod stream;
 
@@ -64,7 +64,9 @@ impl AppState {
         management_key: &str,
         proxy_key: &str,
     ) -> Result<Self> {
-        let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build()?;
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
         let accounts = Accounts::new(database.clone(), vault);
         let codex = codex::CodexService::new(accounts.clone(), client.clone());
         Ok(Self {
