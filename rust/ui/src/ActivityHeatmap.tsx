@@ -160,176 +160,179 @@ export function ActivityHeatmap({
 
   const preview = data?.days[hovered ?? selected];
   return (
-    <section
-      id="activity-heatmap"
-      className="activity-heatmap"
-      aria-labelledby="heatmap-title"
-    >
-      <div className="heatmap-heading">
-        <div>
-          <span className="eyebrow">YOUR ACTIVITY, AT A GLANCE</span>
-          <h2 id="heatmap-title">
-            <CalendarDays size={20} />
-            调用活跃度
-          </h2>
-          <p>一格一天，记录每一次灵感与探索。</p>
-        </div>
-        <span className="heatmap-period">近 90 天 · UTC</span>
-      </div>
-      {error ? (
-        <div id="heatmap-error" className="heatmap-error" role="alert">
-          <p>无法加载活跃度：{error}</p>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => setRetry((value) => value + 1)}
-          >
-            <RefreshCw size={15} />
-            重试
-          </button>
-        </div>
-      ) : !data ? (
-        <div className="heatmap-loading">
-          <RefreshCw className="spin" size={20} />
-          <p>正在读取每日调用记录…</p>
-        </div>
-      ) : (
-        <>
-          <div className="heatmap-stats">
-            <div>
-              <strong id="heatmap-total">{num(data.total)}</strong>
-              <span>次调用</span>
-            </div>
-            <div>
-              <Flame size={17} />
-              <strong>{data.active}</strong>
-              <span>个活跃日</span>
-            </div>
-            <div>
-              <TrendingUp size={17} />
-              <strong>{num(data.peak)}</strong>
-              <span>单日峰值</span>
-            </div>
+    <div className="heatmap-glass-stage">
+      <section
+        id="activity-heatmap"
+        className="activity-heatmap"
+        aria-labelledby="heatmap-title"
+      >
+        <div className="heatmap-heading">
+          <div>
+            <span className="eyebrow">YOUR ACTIVITY, AT A GLANCE</span>
+            <h2 id="heatmap-title">
+              <CalendarDays size={20} />
+              调用活跃度
+            </h2>
+            <p>一格一天，记录每一次灵感与探索。</p>
           </div>
-          <figure className="heatmap-figure">
-            <div className="heatmap-scroll">
-              <div className="heatmap-months" aria-hidden="true">
-                <span />
-                {weeks.map((week, index) => {
-                  const month = week.find(
-                    (day) =>
-                      day !== null &&
-                      (index === 0 ||
-                        new Date(data.days[day].timestamp).getUTCDate() === 1),
-                  );
-                  return (
-                    <span key={index}>
-                      {month == null
-                        ? ""
-                        : `${new Date(data.days[month].timestamp).getUTCMonth() + 1}月`}
-                    </span>
-                  );
-                })}
+          <span className="heatmap-period">近 90 天 · UTC</span>
+        </div>
+        {error ? (
+          <div id="heatmap-error" className="heatmap-error" role="alert">
+            <p>无法加载活跃度：{error}</p>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setRetry((value) => value + 1)}
+            >
+              <RefreshCw size={15} />
+              重试
+            </button>
+          </div>
+        ) : !data ? (
+          <div className="heatmap-loading">
+            <RefreshCw className="spin" size={20} />
+            <p>正在读取每日调用记录…</p>
+          </div>
+        ) : (
+          <>
+            <div className="heatmap-stats">
+              <div>
+                <strong id="heatmap-total">{num(data.total)}</strong>
+                <span>次调用</span>
               </div>
-              <div
-                id="heatmap-grid"
-                className="heatmap-grid"
-                role="grid"
-                aria-label="近 90 天每日请求数，使用方向键查看，Home 和 End 跳转首尾"
-                aria-rowcount={7}
-                aria-colcount={weeks.length + 1}
-                onPointerLeave={() => setHovered(undefined)}
-              >
-                {weekdays.map((weekday, row) => (
-                  <div className="heatmap-row" role="row" key={weekday}>
-                    <span role="rowheader" className="heatmap-weekday">
-                      {weekday}
-                    </span>
-                    {weeks.map((week, column) => {
-                      const index = week[row];
-                      if (index === null)
+              <div>
+                <Flame size={17} />
+                <strong>{data.active}</strong>
+                <span>个活跃日</span>
+              </div>
+              <div>
+                <TrendingUp size={17} />
+                <strong>{num(data.peak)}</strong>
+                <span>单日峰值</span>
+              </div>
+            </div>
+            <figure className="heatmap-figure">
+              <div className="heatmap-scroll">
+                <div className="heatmap-months" aria-hidden="true">
+                  <span />
+                  {weeks.map((week, index) => {
+                    const month = week.find(
+                      (day) =>
+                        day !== null &&
+                        (index === 0 ||
+                          new Date(data.days[day].timestamp).getUTCDate() ===
+                            1),
+                    );
+                    return (
+                      <span key={index}>
+                        {month == null
+                          ? ""
+                          : `${new Date(data.days[month].timestamp).getUTCMonth() + 1}月`}
+                      </span>
+                    );
+                  })}
+                </div>
+                <div
+                  id="heatmap-grid"
+                  className="heatmap-grid"
+                  role="grid"
+                  aria-label="近 90 天每日请求数，使用方向键查看，Home 和 End 跳转首尾"
+                  aria-rowcount={7}
+                  aria-colcount={weeks.length + 1}
+                  onPointerLeave={() => setHovered(undefined)}
+                >
+                  {weekdays.map((weekday, row) => (
+                    <div className="heatmap-row" role="row" key={weekday}>
+                      <span role="rowheader" className="heatmap-weekday">
+                        {weekday}
+                      </span>
+                      {weeks.map((week, column) => {
+                        const index = week[row];
+                        if (index === null)
+                          return (
+                            <span
+                              role="gridcell"
+                              key={column}
+                              className="heatmap-padding"
+                              aria-label="统计范围之外"
+                            />
+                          );
+                        const day = data.days[index];
+                        const level =
+                          day.requests === 0
+                            ? 0
+                            : Math.max(
+                                1,
+                                Math.ceil((day.requests / data.peak) * 4),
+                              );
                         return (
-                          <span
+                          <div
                             role="gridcell"
                             key={column}
-                            className="heatmap-padding"
-                            aria-label="统计范围之外"
-                          />
+                            aria-selected={selected === index}
+                          >
+                            <button
+                              ref={(element) => {
+                                buttons.current[index] = element;
+                              }}
+                              type="button"
+                              className={`heatmap-day heat-level-${level}`}
+                              data-date={day.key}
+                              data-requests={day.requests}
+                              tabIndex={selected === index ? 0 : -1}
+                              aria-label={`${day.key}（UTC），${num(day.requests)} 次请求`}
+                              onFocus={() => {
+                                setSelected(index);
+                                setHovered(undefined);
+                              }}
+                              onClick={() => {
+                                setSelected(index);
+                                setHovered(undefined);
+                              }}
+                              onPointerEnter={() => setHovered(index)}
+                              onKeyDown={(event) => navigate(event, index)}
+                            />
+                          </div>
                         );
-                      const day = data.days[index];
-                      const level =
-                        day.requests === 0
-                          ? 0
-                          : Math.max(
-                              1,
-                              Math.ceil((day.requests / data.peak) * 4),
-                            );
-                      return (
-                        <div
-                          role="gridcell"
-                          key={column}
-                          aria-selected={selected === index}
-                        >
-                          <button
-                            ref={(element) => {
-                              buttons.current[index] = element;
-                            }}
-                            type="button"
-                            className={`heatmap-day heat-level-${level}`}
-                            data-date={day.key}
-                            data-requests={day.requests}
-                            tabIndex={selected === index ? 0 : -1}
-                            aria-label={`${day.key}（UTC），${num(day.requests)} 次请求`}
-                            onFocus={() => {
-                              setSelected(index);
-                              setHovered(undefined);
-                            }}
-                            onClick={() => {
-                              setSelected(index);
-                              setHovered(undefined);
-                            }}
-                            onPointerEnter={() => setHovered(index)}
-                            onKeyDown={(event) => navigate(event, index)}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
+                      })}
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-            <figcaption className="heatmap-caption">
-              <span id="heatmap-detail">
-                <strong>{preview ? dateLabel(preview.timestamp) : ""}</strong>
-                <span>{num(preview?.requests)} 次请求</span>
-              </span>
-              <span
-                className="heatmap-legend"
-                aria-label={`颜色表示请求数：从 0 到 ${data.peak} 次，相对当前范围峰值`}
-              >
-                <span>少</span>
-                {[0, 1, 2, 3, 4].map((level) => (
-                  <i
-                    className={`heat-level-${level}`}
-                    aria-hidden="true"
-                    key={level}
-                  />
-                ))}
-                <span>多</span>
-              </span>
-            </figcaption>
-          </figure>
-          {data.total === 0 && (
-            <p className="heatmap-empty">
-              这 90
-              天还没有本服务的调用记录。接入客户端后，活跃足迹会出现在这里。
+              <figcaption className="heatmap-caption">
+                <span id="heatmap-detail">
+                  <strong>{preview ? dateLabel(preview.timestamp) : ""}</strong>
+                  <span>{num(preview?.requests)} 次请求</span>
+                </span>
+                <span
+                  className="heatmap-legend"
+                  aria-label={`颜色表示请求数：从 0 到 ${data.peak} 次，相对当前范围峰值`}
+                >
+                  <span>少</span>
+                  {[0, 1, 2, 3, 4].map((level) => (
+                    <i
+                      className={`heat-level-${level}`}
+                      aria-hidden="true"
+                      key={level}
+                    />
+                  ))}
+                  <span>多</span>
+                </span>
+              </figcaption>
+            </figure>
+            {data.total === 0 && (
+              <p className="heatmap-empty">
+                这 90
+                天还没有本服务的调用记录。接入客户端后，活跃足迹会出现在这里。
+              </p>
+            )}
+            <p className="heatmap-footnote">
+              仅统计此服务保留的请求记录；颜色按当前范围峰值分级。选中方格查看数值，今天的数据持续累积。
             </p>
-          )}
-          <p className="heatmap-footnote">
-            仅统计此服务保留的请求记录；颜色按当前范围峰值分级。选中方格查看数值，今天的数据持续累积。
-          </p>
-        </>
-      )}
-    </section>
+          </>
+        )}
+      </section>
+    </div>
   );
 }

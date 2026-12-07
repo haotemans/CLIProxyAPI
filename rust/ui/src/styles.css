@@ -830,13 +830,39 @@
     padding: 1.4rem;
     min-inline-size: 0;
   }
-  .activity-heatmap {
-    border: 1px solid #e5dff2;
-    border-radius: 1rem;
-    background: linear-gradient(180deg, #faf8ff, #fff);
-    padding: 1.5rem;
+  .heatmap-glass-stage {
+    isolation: isolate;
+    border-radius: 1.65rem;
+    padding: 0.9rem;
     margin-block-end: 2rem;
+    background:
+      radial-gradient(ellipse at 5% 5%, #b4abefb3, transparent 60%),
+      radial-gradient(ellipse at 100% 100%, #9ad9e5b3, transparent 65%),
+      linear-gradient(135deg, #edeafb, #edf6fb);
+    box-shadow:
+      inset 0 1px 0 #ffffffc9,
+      0 12px 35px #4d46630a;
+  }
+  .activity-heatmap {
+    border: 1px solid #ffffffeb;
+    border-radius: 1.1rem;
+    background: #f7f8fd;
+    padding: 1.5rem;
     min-inline-size: 0;
+    box-shadow:
+      inset 0 1px 0 #ffffff,
+      inset 0 -1px 0 #c2bed947,
+      0 18px 40px #51416b12,
+      0 2px 6px #39344e0a;
+  }
+  @supports (
+    (backdrop-filter: blur(16px)) or (-webkit-backdrop-filter: blur(16px))
+  ) {
+    .activity-heatmap {
+      background: linear-gradient(135deg, #ffffffb8, #ffffff66);
+      -webkit-backdrop-filter: blur(16px) saturate(135%);
+      backdrop-filter: blur(16px) saturate(135%);
+    }
   }
   .heatmap-heading {
     display: flex;
@@ -861,26 +887,36 @@
     margin-block-start: 0.35rem;
   }
   .heatmap-period {
-    background: #f0eaf9;
-    border: 1px solid #e1d7ef;
-    color: #76608d;
+    background: #ffffff8c;
+    border: 1px solid #ffffffdb;
+    color: #665276;
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 2px 8px #5e487508;
     font-size: 0.7rem;
     border-radius: 2rem;
     padding: 0.3rem 0.8rem;
   }
   .heatmap-stats {
-    display: flex;
-    justify-content: space-around;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1rem;
     margin-block: 1.8rem;
-    padding-block: 1rem;
-    border-block: 1px solid #ece7f4;
+    padding-block: 0;
   }
   .heatmap-stats > div {
     display: flex;
-    align-items: baseline;
+    flex-direction: column;
+    align-items: flex-start;
     gap: 0.4rem;
+    position: relative;
+    background: #ffffff66;
+    border: 1px solid #ffffffdb;
+    border-radius: 0.8rem;
+    padding: 0.9rem 1rem;
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 3px 12px #69538205;
   }
   .heatmap-stats strong {
     font-size: 1.7rem;
@@ -896,7 +932,9 @@
   }
   .heatmap-stats svg {
     color: #a38bbd;
-    align-self: center;
+    position: absolute;
+    inset-block-start: 0.9rem;
+    inset-inline-end: 0.9rem;
   }
   .heatmap-figure {
     margin: 0;
@@ -945,14 +983,27 @@
     block-size: 2rem;
     min-block-size: 2rem;
     min-inline-size: 2rem;
-    border: 1px solid #89729f20;
+    border: 1px solid #ffffffad;
     border-radius: 0.35rem;
     padding: 0;
     cursor: pointer;
     background: var(--heat-color);
+    background-image: linear-gradient(
+      145deg,
+      #ffffff70,
+      #ffffff05 45%,
+      #3824580d
+    );
+    box-shadow:
+      inset 0 1px 0 #ffffff99,
+      inset 0 -1px 1px #35204d14,
+      0 2px 5px #3a24580d;
   }
   .heatmap-day:hover:not(:disabled) {
-    background: var(--heat-color);
+    background-color: var(--heat-color);
+    box-shadow:
+      inset 0 1px 0 #ffffffcc,
+      0 3px 10px #38245826;
     outline: 2px solid #8d6fb1;
     outline-offset: 1px;
   }
@@ -965,24 +1016,24 @@
     outline-offset: 2px;
   }
   .heat-level-0 {
-    --heat-color: #f0edf6;
-    background: var(--heat-color);
+    --heat-color: #ffffff59;
+    background-color: var(--heat-color);
   }
   .heat-level-1 {
     --heat-color: #ded4f6;
-    background: var(--heat-color);
+    background-color: var(--heat-color);
   }
   .heat-level-2 {
     --heat-color: #bc9feb;
-    background: var(--heat-color);
+    background-color: var(--heat-color);
   }
   .heat-level-3 {
     --heat-color: #9471ce;
-    background: var(--heat-color);
+    background-color: var(--heat-color);
   }
   .heat-level-4 {
     --heat-color: #65429d;
-    background: var(--heat-color);
+    background-color: var(--heat-color);
   }
   .heatmap-caption {
     display: flex;
@@ -1386,6 +1437,10 @@
     }
   }
   @media (width < 760px) {
+    .heatmap-glass-stage {
+      padding: 0.55rem;
+      border-radius: 1.35rem;
+    }
     .app-shell {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -1539,6 +1594,7 @@
     .heatmap-stats > div {
       flex-wrap: wrap;
       gap: 0.2rem;
+      padding: 0.7rem 0.5rem;
     }
     .heatmap-stats strong {
       font-size: 1.25rem;
@@ -1610,6 +1666,16 @@
     }
   }
   @media (forced-colors: active) {
+    .heatmap-glass-stage,
+    .activity-heatmap,
+    .heatmap-stats > div,
+    .heatmap-period {
+      background: Canvas;
+      box-shadow: none;
+      border: 1px solid CanvasText;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
     .heatmap-day {
       border: 1px solid CanvasText;
     }
@@ -1624,6 +1690,16 @@
     .pill i,
     .connection-state i {
       background: CanvasText;
+    }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .heatmap-glass-stage,
+    .activity-heatmap,
+    .heatmap-stats > div,
+    .heatmap-period {
+      background: #f7f8fd;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
     }
   }
 }

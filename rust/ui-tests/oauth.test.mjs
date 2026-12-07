@@ -160,6 +160,7 @@ try {
   assert.equal(await page.locator('#usage-body tr').count(), 2);
   assert.match(await page.locator('#usage-body').textContent(), /未知/);
   await screenshot('usage-desktop');
+  await page.locator('.heatmap-glass-stage').screenshot({ path: new URL('./screenshots/heatmap-glass.png', import.meta.url).pathname });
   await page.setViewportSize({ width: 375, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await screenshot('usage-mobile');
