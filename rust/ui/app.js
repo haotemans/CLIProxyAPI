@@ -308,6 +308,7 @@ $('oauth-callback-form').addEventListener('submit', async (event) => {
   clearTimeout(oauthTimer);
   try {
     const view = await api(`/oauth/codex/${encodeURIComponent(oauthSession.id)}/callback`, { method: 'POST', body: JSON.stringify({ callback_url: $('oauth-callback-url').value }) });
+    if (epoch !== oauthEpoch) return;
     $('oauth-callback-url').value = '';
     await showOAuthStatus(view, epoch);
   } catch (error) {
