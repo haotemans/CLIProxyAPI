@@ -9,6 +9,7 @@ accounts.push(
   { id: 'claude', name: 'Claude · 开发工作区', protocol: 'anthropic', credential_kind: 'api_key', base_url: 'https://api.anthropic.com/v1', models: ['claude-sonnet'], enabled: true, note: '日常开发与代码审查' },
   { id: 'gemini', name: 'Gemini · 备用账户', protocol: 'gemini', credential_kind: 'api_key', base_url: 'https://generativelanguage.googleapis.com/v1beta', models: ['gemini-pro'], enabled: false, note: '按需启用' },
 );
+accounts[0].quota = { observed_at: Date.now(), rate_limit: { primary_window: { used_percent: 38, limit_window_seconds: 18000, reset_at: Date.now() + 3600000 }, secondary_window: { used_percent: 62, limit_window_seconds: 604800, reset_at: Date.now() + 86400000 } } };
 const sessions = new Map();
 const calls = [];
 let holdStart = false;
@@ -91,9 +92,11 @@ try {
   await page.locator('#protocol-filter').selectOption('anthropic');
   assert.equal(await page.locator('#accounts-body tr').count(), 1);
   await page.locator('#protocol-filter').selectOption('');
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 375, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await screenshot('accounts-mobile');
+  await page.locator('#accounts-view .table-scroll').evaluate((element) => { element.scrollLeft = element.scrollWidth; });
+  assert.equal(await page.locator('#accounts-body button').first().isVisible(), true);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('[data-view="usage"]').click();
   await page.locator('#usage-empty').waitFor();

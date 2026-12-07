@@ -617,7 +617,7 @@
   .quota-cell {
     min-inline-size: 11rem;
     color: var(--muted);
-    font-size: 0.65rem;
+    font-size: 0.75rem;
   }
   .pill {
     display: inline-flex;
@@ -643,7 +643,7 @@
   }
   td button {
     min-block-size: 2rem;
-    font-size: 0.65rem;
+    font-size: 0.75rem;
     padding: 0.25rem 0.5rem;
   }
   td button.secondary {
@@ -666,6 +666,9 @@
     padding: 0.85rem 1.4rem;
     font-size: 0.6rem;
     color: var(--muted);
+  }
+  .table-hint {
+    display: none;
   }
   .panel-foot .status-dot {
     margin-inline-end: 0.35rem;
@@ -906,6 +909,11 @@
     }
   }
   @media (width < 760px) {
+    .table-hint {
+      display: block;
+      padding: 0 1rem 0.75rem;
+      font-size: 0.7rem;
+    }
     .site-header {
       block-size: 4.25rem;
       padding-inline: 1rem;
