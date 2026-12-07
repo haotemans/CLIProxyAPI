@@ -143,3 +143,12 @@ jobs:
         with:
           node-version: '22'
       - run: node --check rust/ui/app.js
+      - name: Install browser test dependencies
+        working-directory: rust/ui-tests
+        run: npm ci
+      - name: Install headless Chromium
+        working-directory: rust/ui-tests
+        run: npx playwright install --with-deps chromium
+      - name: Exercise shared OAuth UI
+        working-directory: rust/ui-tests
+        run: npm test

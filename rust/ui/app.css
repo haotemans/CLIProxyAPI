@@ -8,4 +8,5 @@ nav{display:flex;gap:.5rem;margin:1.5rem 0}nav button{background:transparent;col
 @media(width < 850px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}header{align-items:flex-start;flex-wrap:wrap}main{padding-inline:1rem}.filters input{flex:1 1 12rem}}
 @media(width < 450px){.metrics{grid-template-columns:1fr}.section-heading .filters{align-items:stretch;flex-direction:column}.badge{display:none}}
 meter{display:block;inline-size:12rem;max-inline-size:100%;accent-color:#285d43}.table-actions{flex-wrap:wrap;min-inline-size:11rem}#import-error{color:#a32d2d}input[type=file]{inline-size:100%}input:user-invalid{border-color:#a32d2d}
+dialog:modal{overscroll-behavior:contain}dialog::backdrop{overflow:hidden;overscroll-behavior:contain}#oauth-dialog fieldset{display:grid;gap:.6rem;min-inline-size:0;border:1px solid #c5d2c7;border-radius:.6rem;padding:1rem}#oauth-dialog input:not([type=checkbox]){inline-size:100%}.check-row{display:flex;gap:.6rem;align-items:center}.check-row input{min-block-size:1.5rem;min-inline-size:1.5rem}#oauth-dialog form{margin-block:1rem}#oauth-link{color:#1d6040;font-weight:600}#oauth-error{color:#a32d2d}
 

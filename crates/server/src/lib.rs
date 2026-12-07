@@ -1,4 +1,5 @@
 pub mod codex;
+pub mod oauth;
 mod error;
 mod proxy;
 mod stream;
@@ -34,6 +35,7 @@ pub struct AppState {
     pub accounts: Accounts,
     pub usage: Usage,
     pub codex: codex::CodexService,
+    pub oauth: oauth::OAuthService,
     client: reqwest::Client,
     management_hash: [u8; 32],
     proxy_hash: [u8; 32],
@@ -69,9 +71,11 @@ impl AppState {
             .build()?;
         let accounts = Accounts::new(database.clone(), vault);
         let codex = codex::CodexService::new(accounts.clone(), client.clone());
+        let oauth = oauth::OAuthService::new(accounts.clone(), client.clone());
         Ok(Self {
             accounts,
             codex,
+            oauth,
             usage: Usage(database),
             // Redirects could disclose the upstream credential to a different origin.
             // No request/read timeout: streams can run until completion or cancellation.
@@ -121,6 +125,9 @@ pub fn router(state: AppState) -> Router {
         .route("/accounts/import/codex", post(codex::import_account))
         .route("/accounts/{id}/refresh", post(codex::refresh_account))
         .route("/accounts/{id}/quota", post(codex::fetch_quota))
+        .route("/oauth/codex", post(oauth::start_login))
+        .route("/oauth/codex/{id}", get(oauth::login_status).delete(oauth::cancel_login))
+        .route("/oauth/codex/{id}/callback", post(oauth::submit_callback))
         .route(
             "/accounts/{id}",
             axum::routing::delete(delete_account).patch(set_enabled),
@@ -324,6 +331,6 @@ async fn events(
 
 async fn capabilities() -> Json<Value> {
     Json(
-        json!({"backend":"rust","version":env!("CARGO_PKG_VERSION"),"account_kinds":["api_key","codex_oauth"],"protocols":["openai","anthropic","gemini"],"streaming":true,"quota_providers":["codex"],"quota":true,"pricing":false,"oauth":false,"oauth_import_providers":["codex"],"oauth_refresh_providers":["codex"],"oauth_browser_login":false,"oauth_proxy":false,"websocket":false,"cross_protocol_translation":false,"legacy_config_import":false}),
+        json!({"backend":"rust","version":env!("CARGO_PKG_VERSION"),"account_kinds":["api_key","codex_oauth"],"protocols":["openai","anthropic","gemini"],"streaming":true,"quota_providers":["codex"],"quota":true,"pricing":false,"oauth":true,"oauth_import_providers":["codex"],"oauth_refresh_providers":["codex"],"oauth_browser_login":true,"oauth_browser_providers":["codex"],"oauth_proxy":false,"websocket":false,"cross_protocol_translation":false,"legacy_config_import":false}),
     )
 }

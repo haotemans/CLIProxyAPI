@@ -20,8 +20,8 @@ use zeroize::Zeroizing;
 
 use crate::{error::ApiError, AppState};
 
-const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
-const TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
+pub(crate) const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
+pub(crate) const TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
 const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const MAX_RESPONSE_BYTES: usize = 128 * 1024;
 
@@ -291,7 +291,7 @@ impl CodexService {
     }
 }
 
-async fn read_json(mut response: reqwest::Response) -> Result<Value, ApiError> {
+pub(crate) async fn read_json(mut response: reqwest::Response) -> Result<Value, ApiError> {
     let mut bytes = Zeroizing::new(Vec::new());
     while let Some(chunk) = response
         .chunk()

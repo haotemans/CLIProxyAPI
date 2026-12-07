@@ -30,7 +30,7 @@
         <article><p>订阅额度</p><strong id="quota-count">—</strong><small>按账户查看查询快照；费用未接入</small></article>
       </section>
       <section id="accounts-view">
-        <div class="section-heading"><h2>账户列表</h2><div class="actions"><button id="import-codex" type="button" class="secondary">导入 Codex 账户</button><button id="add-account" type="button">添加 API Key</button></div></div>
+        <div class="section-heading"><h2>账户列表</h2><div class="actions"><button id="login-codex" type="button">登录 Codex</button><button id="import-codex" type="button" class="secondary">导入 Codex 账户</button><button id="add-account" type="button">添加 API Key</button></div></div>
         <div class="filters"><label for="search">搜索账户</label><input id="search" type="search" placeholder="名称、模型、备注"><label for="protocol-filter">协议</label><select id="protocol-filter"><option value="">全部协议</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select></div>
         <div class="table-scroll" tabindex="0" role="region" aria-label="账户列表"><table><caption>API Key 与 Codex 订阅账户</caption><thead><tr><th scope="col">账户</th><th scope="col">协议 / 地址</th><th scope="col">模型 / 用途</th><th scope="col">订阅额度</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead><tbody id="accounts-body"></tbody></table></div>
         <p id="account-empty" class="empty" hidden>还没有账户。添加一个 API Key 账户开始使用。</p>
@@ -55,12 +55,40 @@
   </form></dialog>
   <dialog id="import-dialog" aria-labelledby="import-title"><form id="import-form" aria-labelledby="import-title" method="post" action="/api/v1/accounts/import/codex">
     <h2 id="import-title">导入 Codex 订阅账户</h2>
-    <p id="import-hint" class="muted">选择官方 Codex 的 auth.json 或旧版 type=codex 凭据 JSON（最大 128 KiB）。导入不会发送推理请求；额度需要手动查询。此批暂不支持 SIWC、浏览器登录或 OAuth 代理执行。</p>
+    <p id="import-hint" class="muted">选择官方 Codex 的 auth.json 或旧版 type=codex 凭据 JSON（最大 128 KiB）。也可使用“登录 Codex”进行浏览器授权。导入不会发送推理请求；暂不支持 SIWC 和 OAuth 代理执行。</p>
     <label for="import-name">账户名称（必填）</label><input id="import-name" name="name" required maxlength="200">
     <label for="import-file">凭据 JSON 文件（必填）</label><input id="import-file" name="credentials" type="file" accept=".json,application/json" required aria-describedby="import-hint import-error">
     <label for="import-note">备注</label><input id="import-note" name="note" maxlength="1000">
     <p id="import-error" role="alert"></p><div class="actions"><button type="button" id="cancel-import" class="secondary">取消</button><button type="submit">加密导入账户</button></div>
   </form></dialog>
+  <dialog id="oauth-dialog" aria-labelledby="oauth-title" aria-describedby="oauth-help">
+    <h1 id="oauth-title">登录 Codex</h1>
+    <p id="oauth-help" class="muted">在浏览器中完成官方授权。若服务与浏览器不在同一台机器，请使用手动回调。登录只保存账户，不发送推理请求。</p>
+    <form id="oauth-start-form" aria-labelledby="oauth-title" method="post" action="/api/v1/oauth/codex">
+      <fieldset id="oauth-settings"><legend>登录设置</legend>
+        <label for="oauth-name">账户名称（必填）</label><input id="oauth-name" name="name" required maxlength="200" autofocus>
+        <div class="check-row"><input id="oauth-loopback" name="loopback" type="checkbox" aria-describedby="oauth-loopback-help"><label for="oauth-loopback">本机自动回调</label></div>
+        <p id="oauth-loopback-help" class="muted">使用 localhost:1455。该端口已占用时，可取消勾选并使用手动回调。</p>
+        <button id="oauth-start" type="submit">生成授权链接</button>
+      </fieldset>
+    </form>
+    <section id="oauth-link-panel" hidden>
+      <h2>在浏览器中授权</h2>
+      <p><a id="oauth-link" target="_blank" rel="noopener noreferrer">打开官方授权页面</a></p>
+      <p class="muted">桌面端也可复制链接到系统浏览器打开。</p>
+      <label for="oauth-url">授权链接</label><input id="oauth-url" type="url" readonly spellcheck="false" autocomplete="off">
+      <div class="actions"><button id="oauth-copy" type="button" class="secondary" command="--copy" commandfor="oauth-url">复制授权链接</button><span id="oauth-copy-status" role="status"></span></div>
+      <form id="oauth-callback-form" aria-labelledby="oauth-callback-title" method="post" action="/api/v1/oauth/codex">
+        <h2 id="oauth-callback-title">手动提交回调</h2>
+        <p id="oauth-callback-help" class="muted">授权后若 localhost 页面无法打开，复制浏览器地址栏中的完整回调地址并粘贴到这里。</p>
+        <label for="oauth-callback-url">完整回调地址</label><input id="oauth-callback-url" name="callback_url" type="url" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="oauth-callback-help">
+        <button id="oauth-submit" type="submit" class="secondary">提交回调</button>
+      </form>
+    </section>
+    <p id="oauth-status" role="status" aria-live="polite"></p>
+    <p id="oauth-error" role="alert"></p>
+    <div class="actions"><button id="oauth-force-close" type="button" class="secondary" hidden>仅关闭窗口</button><button id="oauth-poll-retry" type="button" class="secondary" hidden>重新检查状态</button><button id="oauth-close" type="button" class="secondary">取消</button></div>
+  </dialog>
   <dialog id="delete-dialog" aria-labelledby="delete-title"><h2 id="delete-title">删除账户？</h2><p id="delete-description"></p><p>凭据将删除，历史调用记录保留。</p><div class="actions"><button id="cancel-delete" type="button" class="secondary">取消</button><button id="confirm-delete" type="button" class="danger">删除</button></div></dialog>
 </body>
 </html>

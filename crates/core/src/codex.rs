@@ -96,6 +96,12 @@ fn clean_hint(value: Option<String>, limit: usize) -> Option<String> {
     value.filter(|s| s.len() <= limit && !s.chars().any(char::is_control))
 }
 
+// Two independently generated UUIDv4 values provide 244 random bits and a
+// 64-character RFC 7636 verifier without adding another RNG dependency.
+pub fn oauth_secret() -> zeroize::Zeroizing<String> {
+    zeroize::Zeroizing::new(format!("{}{}",uuid::Uuid::new_v4().simple(),uuid::Uuid::new_v4().simple()))
+}
+
 pub fn import(value: &Value) -> Result<(CodexTokens, CodexProfile)> {
     ensure!(value.is_object(), "expected a Codex credential object");
     ensure!(

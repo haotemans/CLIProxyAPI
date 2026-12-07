@@ -67,6 +67,7 @@ function renderAccounts() {
     const group = document.createElement('div');
     group.className = 'table-actions';
     if (oauth) {
+      group.append(action('重新授权', () => openOAuth(account)));
       group.append(action('查询额度', async () => {
         await api(`/accounts/${encodeURIComponent(account.id)}/quota`, { method: 'POST', body: '{}' });
         await refresh();
@@ -179,6 +180,184 @@ $('login-form').addEventListener('submit', async (event) => {
   } catch (error) { key = ''; status(error.message); }
   finally { button.disabled = false; }
 });
+
+let oauthSession = null;
+let oauthTarget = null;
+let oauthEpoch = 0;
+let oauthPollSequence = 0;
+let oauthTimer;
+let oauthCopyTimer;
+
+function openOAuth(account = null) {
+  oauthEpoch++;
+  oauthPollSequence++;
+  clearTimeout(oauthTimer);
+  oauthSession = null;
+  oauthTarget = account?.id ?? null;
+  $('oauth-start-form').reset();
+  $('oauth-settings').disabled = false;
+  $('oauth-name').value = account?.name ?? '';
+  $('oauth-name').readOnly = Boolean(account);
+  $('oauth-title').textContent = account ? '重新授权 Codex 账户' : '登录 Codex';
+  $('oauth-loopback').checked = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+  $('oauth-link-panel').hidden = true;
+  $('oauth-poll-retry').hidden = true;
+  $('oauth-close').textContent = '取消';
+  $('oauth-close').disabled = false;
+  $('oauth-status').textContent = '';
+  $('oauth-error').textContent = '';
+  $('oauth-url').value = '';
+  $('oauth-callback-url').value = '';
+  $('oauth-submit').disabled = false;
+  $('oauth-force-close').hidden = true;
+  $('oauth-copy-status').textContent = '';
+  $('oauth-dialog').showModal();
+}
+
+async function showOAuthStatus(view, epoch) {
+  if (epoch !== oauthEpoch || !$('oauth-dialog').open) return;
+  oauthSession = view;
+  const active = ['pending', 'exchanging'].includes(view.status);
+  $('oauth-status').textContent = ({ pending: '等待浏览器授权…', exchanging: '正在校验授权并保存账户…', succeeded: '授权成功，账户已保存。', cancelled: '授权已取消。', expired: '授权已过期，请关闭后重新发起。', failed: '授权未完成。' })[view.status] ?? '未知授权状态';
+  $('oauth-error').textContent = view.error ?? '';
+  $('oauth-callback-form').hidden = view.status !== 'pending';
+  $('oauth-poll-retry').hidden = true;
+  if (active) {
+    clearTimeout(oauthTimer);
+    oauthTimer = setTimeout(() => pollOAuth(epoch), 1500);
+  } else {
+    clearTimeout(oauthTimer);
+    $('oauth-close').textContent = '关闭';
+    $('oauth-link-panel').hidden = true;
+    $('oauth-url').value = '';
+    $('oauth-callback-url').value = '';
+    $('oauth-link').removeAttribute('href');
+    if (view.status === 'succeeded') {
+      try { await refresh(); } catch { $('oauth-error').textContent = '账户已保存，但列表刷新失败；关闭后点击刷新即可。'; }
+    }
+  }
+}
+
+async function pollOAuth(epoch) {
+  if (!oauthSession || epoch !== oauthEpoch || !$('oauth-dialog').open) return;
+  clearTimeout(oauthTimer);
+  const sequence = ++oauthPollSequence;
+  try {
+    const view = await api(`/oauth/codex/${encodeURIComponent(oauthSession.id)}`);
+    if (sequence !== oauthPollSequence) return;
+    await showOAuthStatus(view, epoch);
+  } catch (error) {
+    if (epoch !== oauthEpoch || sequence !== oauthPollSequence) return;
+    $('oauth-error').textContent = `${error.message}。可重新检查状态或取消授权。`;
+    $('oauth-poll-retry').hidden = false;
+  }
+}
+
+async function closeOAuth() {
+  const button = $('oauth-close');
+  if (button.disabled) return;
+  button.disabled = true;
+  oauthPollSequence++;
+  clearTimeout(oauthTimer);
+  try {
+    if (oauthSession && ['pending', 'exchanging'].includes(oauthSession.status)) {
+      const view = await api(`/oauth/codex/${encodeURIComponent(oauthSession.id)}`, { method: 'DELETE' });
+      await showOAuthStatus(view, oauthEpoch);
+    }
+    $('oauth-dialog').close();
+  } catch (error) {
+    $('oauth-error').textContent = `取消尚未确认：${error.message}。请重试；会话会在到期后停止。`;
+    $('oauth-force-close').hidden = false;
+  }
+  finally { button.disabled = false; }
+}
+
+$('login-codex').addEventListener('click', () => openOAuth());
+$('oauth-start-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const epoch = oauthEpoch;
+  $('oauth-settings').disabled = true;
+  $('oauth-close').disabled = true;
+  $('oauth-error').textContent = '';
+  try {
+    const started = await api('/oauth/codex', { method: 'POST', body: JSON.stringify({
+      name: $('oauth-name').value, loopback: $('oauth-loopback').checked, account_id: oauthTarget,
+    }) });
+    if (epoch !== oauthEpoch || !$('oauth-dialog').open) {
+      api(`/oauth/codex/${encodeURIComponent(started.id)}`, { method: 'DELETE' }).catch(() => {});
+      return;
+    }
+    oauthSession = started;
+    const link = new URL(started.authorization_url);
+    if (link.origin !== 'https://auth.openai.com' || link.pathname !== '/oauth/authorize') throw new Error('授权链接来源不正确，请取消并检查服务。');
+    $('oauth-url').value = link.href;
+    $('oauth-link').href = link.href;
+    $('oauth-link-panel').hidden = false;
+    await showOAuthStatus(started, epoch);
+  } catch (error) {
+    $('oauth-error').textContent = error.message;
+    if (!oauthSession) $('oauth-settings').disabled = false;
+  } finally { $('oauth-close').disabled = false; }
+});
+$('oauth-callback-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!oauthSession || oauthSession.status !== 'pending') return;
+  const epoch = oauthEpoch;
+  oauthPollSequence++;
+  $('oauth-submit').disabled = true;
+  clearTimeout(oauthTimer);
+  try {
+    const view = await api(`/oauth/codex/${encodeURIComponent(oauthSession.id)}/callback`, { method: 'POST', body: JSON.stringify({ callback_url: $('oauth-callback-url').value }) });
+    $('oauth-callback-url').value = '';
+    await showOAuthStatus(view, epoch);
+  } catch (error) {
+    $('oauth-error').textContent = error.message;
+    oauthTimer = setTimeout(() => pollOAuth(epoch), 1500);
+  } finally { $('oauth-submit').disabled = false; }
+});
+$('oauth-close').addEventListener('click', closeOAuth);
+$('oauth-force-close').addEventListener('click', () => $('oauth-dialog').close());
+$('oauth-dialog').addEventListener('cancel', (event) => {
+  event.preventDefault();
+  closeOAuth();
+});
+$('oauth-dialog').addEventListener('close', () => {
+  if (oauthSession && ['pending', 'exchanging'].includes(oauthSession.status)) {
+    api(`/oauth/codex/${encodeURIComponent(oauthSession.id)}`, { method: 'DELETE', keepalive: true }).catch(() => {});
+    status('授权窗口已关闭，取消状态尚未确认；该会话会在到期后停止。');
+  }
+  oauthEpoch++;
+  oauthPollSequence++;
+  clearTimeout(oauthTimer);
+  clearTimeout(oauthCopyTimer);
+  oauthSession = null;
+  oauthTarget = null;
+  $('oauth-url').value = '';
+  $('oauth-callback-url').value = '';
+  $('oauth-copy-status').textContent = '';
+  $('oauth-link').removeAttribute('href');
+});
+$('oauth-poll-retry').addEventListener('click', () => pollOAuth(oauthEpoch));
+async function copyOAuthLink() {
+  if (!$('oauth-url').value) return;
+  clearTimeout(oauthCopyTimer);
+  try {
+    await navigator.clipboard.writeText($('oauth-url').value);
+    $('oauth-copy-status').textContent = '已复制授权链接。';
+  } catch {
+    $('oauth-url').focus();
+    $('oauth-url').select();
+    $('oauth-copy-status').textContent = '自动复制不可用，链接已选中，请手动复制。';
+  }
+  oauthCopyTimer = setTimeout(() => { $('oauth-copy-status').textContent = ''; }, 4000);
+}
+if ('CommandEvent' in window) {
+  document.addEventListener('command', (event) => {
+    if (event.command === '--copy' && event.target === $('oauth-url')) copyOAuthLink();
+  }, true);
+} else {
+  $('oauth-copy').addEventListener('click', copyOAuthLink);
+}
 
 $('logout').addEventListener('click', () => {
   generation++;

@@ -1,5 +1,6 @@
 # Binaries
 /target/
+rust/ui-tests/node_modules/
 /.tools/
 /rust/config.toml
 *.sqlite

@@ -27,7 +27,8 @@ No local Rust compiler installation is required for this workflow.
 | Final payload set/remove rules | Implemented; legacy rule syntax import pending |
 | Codex official auth.json / legacy Codex credential import | Implemented; encrypted, explicit, deduplicated by account ID |
 | Codex token refresh and subscription quota | Implemented; rotation-safe, per-process single flight and cross-process SQLite lease |
-| Browser OAuth login, SIWC, other providers' OAuth, native OAuth proxy executors | Pending; imported Codex accounts are management-only |
+| Codex browser OAuth login and reauthorization | Implemented; S256 PKCE, pinned redirect, loopback/manual callback, cancellation |
+| SIWC, other providers' OAuth, native OAuth proxy executors | Pending; Codex OAuth accounts are management-only |
 | Cross-protocol translation and canonical thinking conversion | Pending |
 | Responses WebSocket, realtime, images/audio/video routes | Pending |
 | Pricing/cost calculation and LiteLLM catalog sync | Pending; UI reports unavailable |
@@ -99,6 +100,9 @@ Management routes require `Authorization: Bearer <management-key>`:
 - `POST /api/v1/accounts/import/codex` with `{ "name": "Subscription", "credentials": { ... } }`
 - `POST /api/v1/accounts/{id}/refresh` (Codex OAuth accounts only)
 - `POST /api/v1/accounts/{id}/quota` (explicit Codex upstream quota query)
+- `POST /api/v1/oauth/codex` (start Codex browser login)
+- `GET/DELETE /api/v1/oauth/codex/{session_id}` (inspect/cancel login)
+- `POST /api/v1/oauth/codex/{session_id}/callback` (submit a complete callback URL)
 - `PATCH /api/v1/accounts/{id}` with `{ "enabled": false }`
 - `DELETE /api/v1/accounts/{id}` (keeps historical request statistics)
 - `GET /api/v1/usage/summary?group_by=auth_file`
@@ -187,5 +191,60 @@ re-import may be necessary in that case.
 
 Codex OAuth accounts are excluded from `/v1/models` and proxy selection until the
 native OAuth executor is migrated. API-key accounts keep their existing behavior.
-Browser sign-in, local CLI switching, other providers' quota, and pricing remain
+Local CLI switching, other providers' browser login/quota, and pricing remain
 pending; `/api/v1/capabilities` reports these limits explicitly.
+
+## Browser login and reauthorization
+
+Choose **Log in to Codex** in the shared UI, enter an account label, and generate
+an authorization link. Open it in your browser, or copy it to the system browser
+from the desktop application. The authorization endpoint, client ID, and redirect
+URI are pinned to the existing Codex OAuth contract. The redirect remains
+`http://localhost:1455/auth/callback` regardless of the management service port.
+Generating a link does not send a provider request or inference probe.
+
+- With **local automatic callback**, a session-specific listener binds only to
+  `127.0.0.1:1455`. Use this when the service and browser are on the same computer.
+  An occupied port returns an explicit error; it never replaces an existing
+  listener or changes the registered redirect URI.
+- For a remote Web service, leave automatic callback unchecked. After completing
+  authorization, the browser may report localhost is unavailable. Copy the full
+  URL from its address bar into **Submit callback** in the management dialog.
+- A desktop webview may not open external windows. The copy-link path supports
+  that case without granting native IPC privileges to the management page.
+- Choose **Reauthorize** on an existing Codex account to replace its credentials
+  while preserving its stable ID, name, note, enabled state, and historical usage.
+  The authorized upstream account identity must match. Changes to credentials
+  during login cause a conflict instead of overwriting newer tokens.
+
+`POST /api/v1/oauth/codex` accepts required `name`, optional `note`, boolean
+`loopback` (default false), and optional `account_id` targeting reauthorization.
+It returns a random session ID, `authorization_url`, `redirect_uri`, and a Unix
+millisecond `expires_at`. All management OAuth routes require the management
+Bearer key. POST callback accepts `{ "callback_url": "http://localhost:1455/auth/callback?..." }`.
+Session status is `pending`, `exchanging`, `succeeded`, `failed`, `cancelled`, or
+`expired`; a successful result includes the local account ID, never tokens or the
+PKCE verifier. `oauth_browser_login` in capabilities now reports true for Codex;
+`oauth_proxy` stays false.
+
+Sessions live only in process memory, expire after ten minutes, and are capped at
+64 retained sessions per service. Terminal status is retained for five minutes
+after the authorization deadline. Restarting the service discards pending login
+sessions. State and PKCE verifiers are independent cryptographic random values;
+only the S256 challenge appears in the authorization URL. Redirect identity,
+duplicate parameters, state, expiration, and one-time consumption are checked
+before token exchange. Callback pages contain no authorization code or token and
+use no-store/referrer restrictions.
+
+Cancel and expiry stop the callback listener and prevent later account creation.
+An exchange already in progress is bounded by the credential acquisition timeout;
+its result is discarded if the user cancelled before persistence. A disconnected
+callback HTTP client does not by itself cancel the save. There are no automatic
+retries of an authorization-code exchange. Provider error bodies are never shown
+in session responses. UI polling failures are visible and can be retried; closing
+after an unconfirmed cancellation does not falsely claim the session was cancelled.
+
+The shared UI has a headless Chromium flow check in GitHub Actions, in addition to
+Rust mock-provider tests. These tests never sign in to a real provider or submit
+paid inference requests. Live provider acceptance still requires user authorization
+and is not implied by passing mock tests.
