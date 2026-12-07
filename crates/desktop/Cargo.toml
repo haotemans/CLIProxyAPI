@@ -1,0 +1,19 @@
+[package]
+name = "cpa-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+cpa-core = { path = "../core" }
+cpa-server = { path = "../server" }
+tauri = { version = "2", features = [] }
+tokio.workspace = true
+tracing.workspace = true
+

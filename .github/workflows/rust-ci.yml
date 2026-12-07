@@ -1,0 +1,144 @@
+name: Rust Web and Desktop
+
+on:
+  push:
+    paths: &rust-paths
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/**'
+      - 'rust/**'
+      - 'agent.md'
+      - '.github/workflows/rust-ci.yml'
+  pull_request:
+    paths: *rust-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  resolve:
+    name: Resolve one dependency lockfile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Resolve dependencies if the lockfile is not yet committed
+        shell: bash
+        run: |
+          if [ ! -f Cargo.lock ]; then cargo generate-lockfile; fi
+          cargo metadata --locked --format-version 1 --no-deps > /dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-dependency-lock
+          path: Cargo.lock
+          if-no-files-found: error
+
+  format:
+    name: Rust formatting
+    runs-on: ubuntu-latest
+    needs: resolve
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Check formatting and produce a reviewable repair patch
+        shell: bash
+        run: |
+          cargo fmt --all -- --check && exit 0
+          cargo fmt --all
+          git diff -- crates > rust-format.patch
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rust-format-patch
+          path: rust-format.patch
+          if-no-files-found: ignore
+
+  backend:
+    name: Backend (${{ matrix.os }})
+    needs: resolve
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-dependency-lock
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: backend-${{ matrix.os }}
+      - name: Clippy
+        run: cargo clippy --locked -p cpa-core -p cpa-server --all-targets -- -D warnings
+      - name: Unit and integration tests
+        run: cargo test --locked -p cpa-core -p cpa-server
+      - name: Build standalone Rust backend
+        run: cargo build --locked --release -p cpa-server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpa-server-${{ matrix.os }}
+          path: |
+            target/release/cpa-server
+            target/release/cpa-server.exe
+            rust/config.example.toml
+            rust/README.md
+          if-no-files-found: error
+
+  desktop:
+    name: Tauri desktop (${{ matrix.os }})
+    needs: resolve
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-dependency-lock
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop-${{ matrix.os }}
+      - name: Linux webview prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Build desktop executable
+        run: cargo build --locked --release -p cpa-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpa-desktop-${{ matrix.os }}
+          path: |
+            target/release/cpa-desktop
+            target/release/cpa-desktop.exe
+            rust/config.example.toml
+            rust/README.md
+          if-no-files-found: error
+
+  ui:
+    name: Shared management UI checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check rust/ui/app.js

@@ -1,0 +1,110 @@
+use axum::{body::{to_bytes, Body}, http::{Request, StatusCode}, routing::post, Json, Router};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use cpa_core::{accounts::NewAccount, database::Database, vault::Vault};
+use cpa_server::{router, AppState};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+const MANAGEMENT: &str = "management-test-secret";
+const PROXY: &str = "proxy-test-secret";
+
+async fn state() -> AppState {
+    AppState::new(Database::open(":memory:").await.unwrap(), Vault::from_base64(&STANDARD.encode([7; 32])).unwrap(), MANAGEMENT, PROXY).unwrap()
+}
+
+fn request(method: &str, path: &str, key: Option<&str>, payload: Value) -> Request<Body> {
+    let mut builder = Request::builder().method(method).uri(path).header("content-type", "application/json");
+    if let Some(key) = key { builder = builder.header("authorization", format!("Bearer {key}")); }
+    builder.body(Body::from(payload.to_string())).unwrap()
+}
+
+async fn decode(response: axum::response::Response) -> Value {
+    serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn management_and_proxy_credentials_cannot_cross_boundaries() {
+    let app = router(state().await);
+    for (path, key, expected) in [
+        ("/api/v1/accounts", None, StatusCode::UNAUTHORIZED),
+        ("/api/v1/accounts", Some(PROXY), StatusCode::UNAUTHORIZED),
+        ("/api/v1/accounts", Some(MANAGEMENT), StatusCode::OK),
+        ("/v1/models", Some(MANAGEMENT), StatusCode::UNAUTHORIZED),
+        ("/v1/models", Some(PROXY), StatusCode::OK),
+    ] {
+        let response = app.clone().oneshot(request("GET", path, key, Value::Null)).await.unwrap();
+        assert_eq!(response.status(), expected, "{path}");
+        assert!(response.headers().get("access-control-allow-origin").is_none());
+    }
+    let response = app.oneshot(request("GET", "/healthz", None, Value::Null)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(decode(response).await["backend"], "rust");
+}
+
+#[tokio::test]
+async fn account_responses_redact_secrets_and_deletion_preserves_history() {
+    let state = state().await;
+    let app = router(state.clone());
+    let payload = json!({"name":"Local gateway","protocol":"openai","base_url":"http://127.0.0.1:1/v1","models":["test"],"api_key":"private-upstream-token"});
+    let response = app.clone().oneshot(request("POST", "/api/v1/accounts", Some(MANAGEMENT), payload)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let account = decode(response).await;
+    assert!(!account.to_string().contains("private-upstream-token"));
+    let id = account["id"].as_str().unwrap();
+    state.usage.record(cpa_core::usage::Event {ts:1000,account:id.into(),provider:"openai".into(),status:"ok".into(),..Default::default()}).await.unwrap();
+    let response = app.clone().oneshot(request("PATCH", &format!("/api/v1/accounts/{id}"), Some(MANAGEMENT), json!({"enabled":false}))).await.unwrap();
+    assert_eq!(decode(response).await["enabled"], false);
+    let response = app.clone().oneshot(request("DELETE", &format!("/api/v1/accounts/{id}"), Some(MANAGEMENT), Value::Null)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert!(state.accounts.list().await.unwrap().is_empty());
+    let response = app.oneshot(request("GET", "/api/v1/usage/events?from=0&to=2000", Some(MANAGEMENT), Value::Null)).await.unwrap();
+    assert_eq!(decode(response).await["total"], 1);
+}
+
+#[tokio::test]
+async fn native_streams_preserve_bytes_apply_payload_rules_last_and_record_usage_once() {
+    const SSE: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\ndata: {\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3,\"total_tokens\":10}}\n\ndata: [DONE]\n\n";
+    let (sender, mut received) = tokio::sync::mpsc::channel::<Value>(1);
+    let upstream = Router::new().route("/v1/chat/completions", post(move |headers: axum::http::HeaderMap, Json(payload): Json<Value>| {
+        let sender = sender.clone();
+        async move {
+            assert_eq!(headers["authorization"], "Bearer private-upstream-token");
+            sender.send(payload).await.unwrap();
+            ([("content-type", "text/event-stream")], SSE)
+        }
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let upstream_task = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap(); });
+    let state = state().await;
+    let input: NewAccount = serde_json::from_value(json!({"name":"Mock","protocol":"openai","base_url":format!("http://{address}/v1"),"models":["test"],"api_key":"private-upstream-token","payload":{"remove":["/stream_options"],"set":{"/temperature":0}}})).unwrap();
+    let account = state.accounts.create(input).await.unwrap();
+    let app = router(state.clone());
+    let response = app.clone().oneshot(request("POST", "/v1/chat/completions", Some(PROXY), json!({"model":"test","stream":true,"temperature":1,"messages":[]}))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+    assert_eq!(&bytes[..], SSE.as_bytes());
+    let payload = received.recv().await.unwrap();
+    assert_eq!(payload["temperature"], 0);
+    assert!(payload.get("stream_options").is_none());
+    let response = app.clone().oneshot(request("GET", "/api/v1/usage/events", Some(MANAGEMENT), Value::Null)).await.unwrap();
+    let events = decode(response).await;
+    assert_eq!(events["total"], 1);
+    assert_eq!(events["rows"][0]["total_tokens"], 10);
+    assert_eq!(events["rows"][0]["status"], "ok");
+    state.accounts.set_enabled(account.id, false).await.unwrap();
+    let response = app.oneshot(request("POST", "/v1/chat/completions", Some(PROXY), json!({"model":"test"}))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    upstream_task.abort();
+}
+
+#[tokio::test]
+async fn unsupported_credentials_and_invalid_statistics_queries_fail_explicitly() {
+    let app = router(state().await);
+    let response = app.clone().oneshot(request("POST", "/api/v1/accounts", Some(MANAGEMENT), json!({"name":"OAuth","access_token":"never-treat-as-api-key","type":"codex"}))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    for path in ["/api/v1/usage/summary?group_by=arbitrary", "/api/v1/usage/summary?from=20&to=10", "/api/v1/usage/series?interval=minute"] {
+        let response = app.clone().oneshot(request("GET", path, Some(MANAGEMENT), Value::Null)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+}

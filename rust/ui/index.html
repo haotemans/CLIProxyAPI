@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CPA 账户中心</title>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header><a class="brand" href="/">CPA <span>账户中心</span></a><span class="badge">Rust · Web / Desktop</span></header>
+  <main>
+    <section id="login">
+      <p class="eyebrow">ACCOUNT CENTER</p><h1>管理账户，了解每一次使用。</h1>
+      <p>账户与调用统计集中管理，Web 和桌面使用同一个 Rust 核心。</p>
+      <form id="login-form" class="login-form">
+        <label for="management-key">管理密钥</label>
+        <input id="management-key" type="password" required autocomplete="off">
+        <button type="submit">进入工作台</button>
+      </form>
+      <p class="muted">密钥仅保存在当前页面内存，刷新或退出后需要重新输入。</p>
+    </section>
+    <div id="workspace" hidden>
+      <div class="page-heading"><div><p class="eyebrow">WORKSPACE</p><h1>账户工作台</h1></div><div class="actions"><button id="refresh" type="button">刷新</button><button id="logout" type="button" class="secondary">退出</button></div></div>
+      <nav aria-label="工作台导航"><button type="button" data-view="accounts" aria-pressed="true">账户</button><button type="button" data-view="usage" aria-pressed="false">用量统计</button></nav>
+      <section class="metrics" aria-label="今日概览">
+        <article><p>已接入账户</p><strong id="account-count">—</strong><small id="enabled-count">—</small></article>
+        <article><p>今日请求</p><strong id="request-count">—</strong><small>当前服务记录的调用</small></article>
+        <article><p>已观测 Token</p><strong id="token-count">—</strong><small id="unmetered-count">—</small></article>
+        <article><p>供应商额度 / 费用</p><strong>暂未接入</strong><small>不以本地消耗推算剩余额度</small></article>
+      </section>
+      <section id="accounts-view">
+        <div class="section-heading"><h2>账户列表</h2><button id="add-account" type="button">添加账户</button></div>
+        <div class="filters"><label for="search">搜索账户</label><input id="search" type="search" placeholder="名称、模型、备注"><label for="protocol-filter">协议</label><select id="protocol-filter"><option value="">全部协议</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select></div>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="账户列表"><table><caption>已接入的 API Key 账户</caption><thead><tr><th scope="col">账户</th><th scope="col">协议 / 地址</th><th scope="col">模型</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead><tbody id="accounts-body"></tbody></table></div>
+        <p id="account-empty" class="empty" hidden>还没有账户。添加一个 API Key 账户开始使用。</p>
+      </section>
+      <section id="usage-view" hidden>
+        <div class="section-heading"><h2>用量统计</h2><div class="filters"><label for="range">统计范围</label><select id="range"><option value="1">最近 24 小时</option><option value="7" selected>最近 7 天</option><option value="30">最近 30 天</option></select><label for="group">分组</label><select id="group"><option value="auth_file">账户</option><option value="model">模型</option><option value="provider">协议</option><option value="day">日期（UTC）</option></select></div></div>
+        <p class="muted">仅统计经过当前 Rust 服务的调用。未返回 usage 的请求保留为未知；费用和订阅剩余额度尚未接入。</p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="统计汇总"><table><caption>调用汇总</caption><thead><tr><th scope="col">分组</th><th scope="col">请求数</th><th scope="col">成功数</th><th scope="col">输入 Token</th><th scope="col">输出 Token</th><th scope="col">未知用量请求</th></tr></thead><tbody id="usage-body"></tbody></table></div>
+        <p id="usage-empty" class="empty" hidden>此时间范围暂无请求记录。</p>
+      </section>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+  </main>
+  <dialog id="account-dialog" aria-labelledby="dialog-title"><form id="account-form"><h2 id="dialog-title">添加 API Key 账户</h2><p class="muted">支持同协议原生转发。OAuth 账户与跨协议转换仍在迁移中。</p>
+    <label for="account-name">账户名称</label><input id="account-name" name="name" required maxlength="200">
+    <label for="account-protocol">协议</label><select id="account-protocol" name="protocol"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select>
+    <label for="account-base">上游 API 基础地址（包含版本路径）</label><input id="account-base" name="base_url" type="url" placeholder="https://api.openai.com/v1" required>
+    <label for="account-key">API Key</label><input id="account-key" name="api_key" type="password" required autocomplete="off">
+    <label for="account-models">模型 ID（逗号分隔）</label><input id="account-models" name="models" required placeholder="model-a, model-b">
+    <label for="account-note">备注</label><input id="account-note" name="note">
+    <p id="form-error" role="alert"></p><div class="actions"><button type="button" id="cancel-account" class="secondary">取消</button><button type="submit">保存账户</button></div>
+  </form></dialog>
+  <dialog id="delete-dialog" aria-labelledby="delete-title"><h2 id="delete-title">删除账户？</h2><p id="delete-description"></p><p>凭据将删除，历史调用记录保留。</p><div class="actions"><button id="cancel-delete" type="button" class="secondary">取消</button><button id="confirm-delete" type="button" class="danger">删除</button></div></dialog>
+</body>
+</html>
+

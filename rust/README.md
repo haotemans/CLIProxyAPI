@@ -1,0 +1,135 @@
+# Rust Account Center migration
+
+The target is a fully Rust backend, a browser UI, and a Tauri desktop application,
+with no Go runtime or sidecar dependency. This revision establishes the first
+independently runnable Rust slice. **It is not yet a replacement for all legacy
+CLIProxyAPI features.** Legacy Go files remain available as a behavioral reference.
+
+Read [agent.md](../agent.md) before implementation. Compile and test using
+[Rust Web and Desktop](../.github/workflows/rust-ci.yml) in GitHub Actions.
+No local Rust compiler installation is required for this workflow.
+
+## Current compatibility
+
+| Feature | Status |
+| --- | --- |
+| Standalone Axum backend without Go | Implemented; CI verification required |
+| Shared browser/desktop management UI | Implemented; native runtime verification required |
+| Tauri desktop host with in-process Rust service | Implemented; native CI build required |
+| API-key accounts, enable/disable, deletion, search | Implemented |
+| Encrypted credentials; secret-free account responses | Implemented (AES-256-GCM with account-bound associated data) |
+| SQLite usage events, account/model/provider/day summaries and series | Implemented |
+| OpenAI chat/completions and Responses native API-key forwarding | Implemented |
+| Anthropic messages/count_tokens native API-key forwarding | Implemented |
+| Gemini generateContent/streamGenerateContent/countTokens native forwarding | Implemented |
+| Transparent response streaming and bounded usage observation | Implemented |
+| Round-robin selection among matching accounts | Implemented; weighted scheduling/cooldowns pending |
+| Final payload set/remove rules | Implemented; legacy rule syntax import pending |
+| OAuth login, refresh, subscription quota, native provider executors | Pending |
+| Cross-protocol translation and canonical thinking conversion | Pending |
+| Responses WebSocket, realtime, images/audio/video routes | Pending |
+| Pricing/cost calculation and LiteLLM catalog sync | Pending; UI reports unavailable |
+| Legacy YAML, auth-file, and historical database import | Pending; no automatic writes to legacy data |
+| Local CLI account switching, tray, instance management | Pending |
+| Home control plane, optional stores, plugins, hot reload, SDK parity | Pending |
+| Installers, signing, updater, release publication | Pending; CI currently uploads executable artifacts |
+
+`GET /api/v1/capabilities` exposes the implemented subset. OAuth credentials cannot
+be imported as API keys. Unsupported legacy routes return 404; no success-shaped
+placeholders are provided.
+
+## Build in GitHub Actions
+
+Push a Rust change or manually run `Rust Web and Desktop`. It resolves a single
+dependency lockfile and shares it across Linux, Windows, and macOS build jobs.
+Formatting, Clippy, backend tests, release backend builds, Tauri builds, and shared
+UI syntax checks are separate jobs. An initial missing Cargo.lock is generated
+by the resolve job; download `rust-dependency-lock` and commit it before release.
+Subsequent commands use `--locked`.
+
+If formatting fails, download `rust-format-patch`, apply the patch, and rerun CI.
+Artifacts are build outputs, not signed installers. Do not treat a workflow file
+as evidence that a build has actually passed.
+
+## Configuration and startup
+
+1. Download the executable matching your OS from a successful workflow run.
+2. Copy `rust/config.example.toml` to `rust/config.toml`, preserving that relative
+   path below the working directory, or pass an absolute path to the server.
+3. Set `CPA_MANAGEMENT_KEY` and `CPA_PROXY_KEY` to different secrets of at least
+   16 bytes, and `CPA_VAULT_KEY` to 32 cryptographically random bytes in base64.
+   Keep this vault key stable and back it up separately: replacing it makes saved
+   credentials unreadable. CI builds need no runtime secrets.
+4. Run `cpa-server --config /path/to/config.toml`, then visit
+   `http://127.0.0.1:8318/`. The desktop executable uses `CPA_CONFIG` for the config
+   path (default `rust/config.toml`), embeds the same Rust service, and chooses an
+   available loopback port. Both applications currently require environment setup.
+5. Sign in with the management key and add native API-key accounts. Use the proxy
+   key, not the management key, in client requests.
+
+On PowerShell, a random vault key can be generated without a Rust toolchain:
+
+```powershell
+$vaultBytes = New-Object byte[] 32
+$generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$generator.GetBytes($vaultBytes)
+$generator.Dispose()
+$env:CPA_VAULT_KEY = [Convert]::ToBase64String($vaultBytes)
+```
+
+Persist the generated key in your secret manager before restarting. Do not print
+or commit it. The server binds to loopback by default and uses a separate port and
+database from the legacy Go server. Remote deployments need an HTTPS reverse
+proxy and an explicit listen address; no wildcard CORS is enabled.
+
+The account base URL must include the upstream API version prefix, for example
+`https://api.openai.com/v1`, `https://api.anthropic.com/v1`, or
+`https://generativelanguage.googleapis.com/v1beta`. HTTP upstreams are limited to
+loopback addresses for local gateways and mock tests. Redirects are disabled to
+avoid forwarding credentials to another origin. The service forwards only native
+protocols; choosing an OpenAI model does not automatically translate to Claude.
+
+## API contract
+
+Management routes require `Authorization: Bearer <management-key>`:
+
+- `GET/POST /api/v1/accounts`
+- `PATCH /api/v1/accounts/{id}` with `{ "enabled": false }`
+- `DELETE /api/v1/accounts/{id}` (keeps historical request statistics)
+- `GET /api/v1/usage/summary?group_by=auth_file`
+- `GET /api/v1/usage/series?group_by=model&interval=day`
+- `GET /api/v1/usage/events?page=1&page_size=50`
+- `GET /api/v1/capabilities`
+
+Account creation accepts `name`, `protocol` (`openai`, `anthropic`, `gemini`),
+`base_url`, `models` (explicit model ID array), `api_key`, optional `note`, and
+optional `payload` (`set` maps JSON pointers to values, `remove` lists pointers).
+The account ID is stable and the API key is never returned. Payload pointers can
+modify an existing value or add an object property under an existing parent.
+
+Usage timestamps are Unix milliseconds. A missing window defaults to the last
+24 hours; bounded windows may span at most 366 days. Series buckets use UTC.
+Event pagination is stable by timestamp and row ID, with at most 200 rows per page.
+Missing usage remains null and `unmetered_requests` counts requests with unknown
+total tokens. Cost and subscription quota are explicitly unavailable, not zero.
+This service records only requests passing through itself, not direct CLI traffic.
+The current synchronous persistence at stream completion may add SQLite commit
+latency; cancellation accounting is best effort during process shutdown.
+
+Proxy routes require `Authorization: Bearer <proxy-key>`:
+
+- `GET /v1/models`
+- `POST /v1/chat/completions`
+- `POST /v1/responses`
+- `POST /v1/messages`
+- `POST /v1/messages/count_tokens`
+- `POST /v1beta/models/{model}:generateContent`
+- `POST /v1beta/models/{model}:streamGenerateContent`
+- `POST /v1beta/models/{model}:countTokens`
+
+The final business payload is constructed before the payload rules run exactly
+once. No payload mutation follows. Streaming bytes are forwarded unchanged;
+usage observation is bounded to 1 MiB per event/document and becomes unknown for
+oversized usage documents. Requests are never automatically replayed. Client
+disconnects cancel the upstream stream and produce best-effort cancellation
+accounting. `/healthz` is public and does not reveal account data.

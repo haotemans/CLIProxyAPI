@@ -1,0 +1,32 @@
+[package]
+name = "cpa-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-stream = "0.3"
+axum.workspace = true
+bytes = "1"
+chrono.workspace = true
+clap = { version = "4", features = ["derive"] }
+cpa-core = { path = "../core" }
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+subtle = "2"
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url = "2"
+zeroize = "1"
+
+[dev-dependencies]
+base64.workspace = true
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+

@@ -1,0 +1,9 @@
+# The Rust backend uses a separate database and port during migration.
+# Copy to rust/config.toml. Secrets are supplied through the named environment
+# variables and must not be committed. The vault key is 32 random bytes in base64.
+listen = "127.0.0.1:8318"
+database = "data/cpa-rust.sqlite"
+management_key_env = "CPA_MANAGEMENT_KEY"
+proxy_key_env = "CPA_PROXY_KEY"
+vault_key_env = "CPA_VAULT_KEY"
+
