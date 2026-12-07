@@ -18,9 +18,12 @@ let releaseStart;
 const startWaiting = new Promise((resolve) => { startReceived = resolve; });
 const startRelease = new Promise((resolve) => { releaseStart = resolve; });
 let summary = { rows: [], totals: { requests: 0, unmetered_requests: 0, total_tokens: null } };
+let dailyRows = [];
+let dailyFailure = false;
 const server = createServer(async (request, response) => {
   try {
-    const path = new URL(request.url, 'http://localhost').pathname;
+    const parsedUrl = new URL(request.url, 'http://localhost');
+    const path = parsedUrl.pathname;
     response.setHeader('content-security-policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     if (!path.startsWith('/api/')) {
       const file = ({ '/': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css' })[path];
@@ -34,7 +37,7 @@ const server = createServer(async (request, response) => {
     let raw = '';
     for await (const chunk of request) raw += chunk;
     const body = raw ? JSON.parse(raw) : null;
-    calls.push({ method: request.method, path, body });
+    calls.push({ method: request.method, path, body, query: Object.fromEntries(parsedUrl.searchParams) });
     response.setHeader('content-type', 'application/json');
     if (path === '/api/v1/accounts' && request.method === 'GET') { response.end(JSON.stringify({ accounts })); return; }
     if ((path === '/api/v1/accounts' || path === '/api/v1/accounts/import/codex') && request.method === 'POST') {
@@ -52,6 +55,10 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (path === '/api/v1/capabilities') { response.end(JSON.stringify({ protocols: ['openai', 'anthropic', 'gemini'], streaming: true, oauth_proxy: false, websocket: false, cross_protocol_translation: false })); return; }
+    if (path.startsWith('/api/v1/usage/') && parsedUrl.searchParams.get('group_by') === 'day') {
+      if (dailyFailure) { response.writeHead(503).end(JSON.stringify({ error: { message: 'mock daily history unavailable' } })); return; }
+      response.end(JSON.stringify({ rows: dailyRows, totals: summary.totals })); return;
+    }
     if (path.startsWith('/api/v1/usage/')) { response.end(JSON.stringify(summary)); return; }
     if (path === '/api/v1/oauth/codex' && request.method === 'POST') {
       const id = `session-${sessions.size}`;
@@ -85,7 +92,7 @@ await once(server, 'listening');
 const browser = await chromium.launch();
 try {
   await mkdir(new URL('./screenshots/', import.meta.url), { recursive: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: 'America/Los_Angeles' });
   const screenshot = (name) => page.screenshot({ path: new URL(`./screenshots/${name}.png`, import.meta.url).pathname, fullPage: true });
   const errors = [];
   await page.addInitScript(() => {
@@ -122,14 +129,48 @@ try {
   await page.locator('[data-view="usage"]').click();
   await page.locator('#usage-empty').waitFor();
   assert.equal(await page.title(), '用量统计 · CPA 账户中心');
-  assert.equal(await page.locator('#usage-distribution').isVisible(), false);
+  await page.locator('#heatmap-grid button').first().waitFor();
+  assert.equal(await page.locator('#heatmap-grid button').count(), 90);
+  assert.equal(await page.locator('#heatmap-total').textContent(), '0');
+  assert.equal(await page.locator('#heatmap-grid button:not(.heat-level-0)').count(), 0);
+  const dayMs = 86400000;
+  const todayUtc = Math.floor(Date.now() / dayMs) * dayMs;
+  const todayKey = new Date(todayUtc).toISOString().slice(0, 10);
+  dailyRows = Array.from({ length: 90 }, (_, index) => ({ key: new Date(todayUtc - (89 - index) * dayMs).toISOString().slice(0, 10), requests: index === 89 ? 36 : index % 6 === 0 ? 0 : ((index * 17) % 127) + 1 }));
   summary = { rows: [{ key: 'existing', requests: 24, successes: 23, input_tokens: 1200, output_tokens: 800, unmetered_requests: 1 }, { key: 'claude', requests: 12, successes: 12, input_tokens: null, output_tokens: null, unmetered_requests: 12 }], totals: { requests: 36, total_tokens: 2000, unmetered_requests: 13 } };
   await page.locator('#refresh').click();
-  await page.locator('#usage-bars meter').first().waitFor();
-  assert.equal(await page.locator('#usage-bars meter').first().getAttribute('aria-label'), 'Existing subscription：24 次请求');
+  const totalDaily = dailyRows.reduce((sum, row) => sum + row.requests, 0);
+  await page.locator('#heatmap-total').filter({ hasText: totalDaily.toLocaleString('zh-CN') }).waitFor();
+  assert.equal(await page.locator('#heatmap-grid button[tabindex="0"]').count(), 1);
+  const todayCell = page.locator(`#heatmap-grid button[data-date="${todayKey}"]`);
+  assert.equal(await todayCell.getAttribute('data-requests'), '36');
+  assert.match(await todayCell.getAttribute('aria-label'), /UTC.*36 次请求/);
+  await todayCell.focus();
+  await page.keyboard.press('ArrowLeft');
+  const previousWeek = new Date(todayUtc - 7 * dayMs).toISOString().slice(0, 10);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.date), previousWeek);
+  await page.keyboard.press('Home');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.date), dailyRows[0].key);
+  await page.keyboard.press('End');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.date), todayKey);
+  assert.match(await page.locator('#heatmap-detail').textContent(), /36 次请求/);
+  const dailyCall = calls.filter((call) => call.query.group_by === 'day').at(-1);
+  assert.equal(Number(dailyCall.query.from), todayUtc - 89 * dayMs);
+  assert.equal(Number(dailyCall.query.from) % dayMs, 0);
   assert.equal(await page.locator('#usage-body tr').count(), 2);
   assert.match(await page.locator('#usage-body').textContent(), /未知/);
   await screenshot('usage-desktop');
+  await page.setViewportSize({ width: 375, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await screenshot('usage-mobile');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  dailyFailure = true;
+  await page.locator('#refresh').click();
+  await page.locator('#heatmap-error').waitFor();
+  assert.equal(await page.locator('#heatmap-grid').count(), 0);
+  dailyFailure = false;
+  await page.locator('#heatmap-error button').click();
+  await page.locator('#heatmap-total').filter({ hasText: totalDaily.toLocaleString('zh-CN') }).waitFor();
   await page.locator('[data-view="proxy"]').click();
   await page.locator('#proxy-view').waitFor();
   assert.equal(await page.locator('#proxy-base').inputValue(), `http://127.0.0.1:${server.address().port}/v1`);

@@ -32,6 +32,7 @@ import {
 } from "./types";
 import { AccountDialog, DeleteDialog, ImportDialog } from "./Dialogs";
 import { OAuthDialog } from "./OAuthDialog";
+import { ActivityHeatmap } from "./ActivityHeatmap";
 
 type View = "accounts" | "usage" | "proxy";
 const emptySummary: Summary = {
@@ -804,15 +805,12 @@ function UsageView({
   const label = (key: string) =>
     group === "auth_file" ? (names.get(key) ?? key) : key;
   const rows = summary?.rows ?? [];
-  const ranked = rows
-    .filter((row) => row.requests > 0)
-    .toSorted((a, b) => b.requests - a.requests)
-    .slice(0, 6);
   return (
     <section id="usage-view" className="panel">
+      <ActivityHeatmap api={api} revision={revision} />
       <div className="section-heading">
         <div>
-          <h2>调用分布</h2>
+          <h2>用量明细</h2>
           <p className="muted">按账户、模型或协议了解使用情况。</p>
         </div>
         <div className="actions">
@@ -839,25 +837,6 @@ function UsageView({
           </select>
         </div>
       </div>
-      {ranked.length > 0 && (
-        <div id="usage-distribution" className="usage-distribution">
-          <span className="field-caption">请求数 · 前 6 项</span>
-          <div id="usage-bars">
-            {ranked.map((row) => (
-              <div className="usage-bar" key={row.key}>
-                <span>{label(row.key)}</span>
-                <meter
-                  min={0}
-                  max={ranked[0].requests}
-                  value={row.requests}
-                  aria-label={`${label(row.key)}：${num(row.requests)} 次请求`}
-                />
-                <strong>{num(row.requests)}</strong>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
       <p className="section-note">
         仅统计此服务记录的调用；缺失用量保持未知，费用尚未接入。
       </p>
