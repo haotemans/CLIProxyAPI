@@ -94,6 +94,8 @@ try {
   await page.locator('#protocol-filter').selectOption('');
   await page.setViewportSize({ width: 375, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  const navBounds = await page.locator('nav button').evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
+  assert.equal(navBounds[0], navBounds[1]);
   await screenshot('accounts-mobile');
   await page.locator('#accounts-view .table-scroll').evaluate((element) => { element.scrollLeft = element.scrollWidth; });
   assert.equal(await page.locator('#accounts-body button').first().isVisible(), true);
