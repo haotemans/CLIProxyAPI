@@ -189,7 +189,9 @@ async fn response_headers(request: Request, next: Next) -> Response {
     let static_asset = matches!(request.uri().path(), "/" | "/app.js" | "/app.css");
     let mut response = next.run(request).await;
     if static_asset {
-        response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     }
     for (name, value) in [
         ("x-content-type-options", "nosniff"),

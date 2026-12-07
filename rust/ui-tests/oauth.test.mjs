@@ -21,6 +21,7 @@ let summary = { rows: [], totals: { requests: 0, unmetered_requests: 0, total_to
 const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url, 'http://localhost').pathname;
+    response.setHeader('content-security-policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     if (!path.startsWith('/api/')) {
       const file = ({ '/': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css' })[path];
       if (!file) { response.writeHead(404).end(); return; }
@@ -73,6 +74,10 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const screenshot = (name) => page.screenshot({ path: new URL(`./screenshots/${name}.png`, import.meta.url).pathname, fullPage: true });
   const errors = [];
+  await page.addInitScript(() => {
+    globalThis.cspViolations = [];
+    document.addEventListener('securitypolicyviolation', (event) => globalThis.cspViolations.push(event.violatedDirective));
+  });
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await screenshot('login');
@@ -167,6 +172,7 @@ try {
   await page.locator('#oauth-close').click();
   assert.equal(calls.filter((call) => call.path.includes('/quota') || call.path.includes('/refresh')).length, 0);
   assert.deepEqual(errors, []);
+  assert.deepEqual(await page.evaluate(() => globalThis.cspViolations), []);
   console.log('OAuth UI passed: existing OAuth rows, login, manual callback, reauthorization target, cancellation, no unsolicited provider queries.');
 } finally {
   await browser.close();
