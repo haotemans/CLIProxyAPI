@@ -63,7 +63,7 @@ const emptySummary: Summary = {
   totals: { requests: 0, total_tokens: null, unmetered_requests: 0 },
 };
 const titles: Record<View, string> = {
-  accounts: "账户管理",
+  accounts: "账号管理",
   usage: "用量统计",
   proxy: "API 中转",
   twofactor: "两步验证",
@@ -346,7 +346,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
         <nav aria-label="工作台导航">
           {(
             [
-              { id: "accounts", icon: LayoutGrid, name: "账户管理" },
+              { id: "accounts", icon: LayoutGrid, name: titles.accounts },
               { id: "usage", icon: Activity, name: "用量统计" },
               { id: "proxy", icon: Server, name: "API 中转" },
               { id: "twofactor", icon: Fingerprint, name: "两步验证" },
@@ -361,9 +361,6 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
             >
               <item.icon size={19} />
               <span>{item.name}</span>
-              {item.id === "accounts" && (
-                <span className="nav-count">{totalAccounts}</span>
-              )}
             </button>
           ))}
         </nav>
@@ -377,7 +374,8 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
       <main id="content" tabIndex={-1} className="main-content">
         <div className="page-content">
           <div className={`page-heading deck-hero ${view === "accounts" ? "tile-header" : ""}`}>
-            <h1 id="page-title">{titles[view]}{view === "accounts" && <span className="board-total" aria-label={`${totalAccounts} 个账号`}>{num(totalAccounts)}</span>}</h1>
+            <h1 id="page-title" className={view === "accounts" ? "visually-hidden" : undefined}>{titles[view]}</h1>
+            {view === "accounts" && <p className="board-account-count"><strong>{num(totalAccounts)}</strong> 个账号</p>}
             {view !== "twofactor" && <div className="heading-actions">
               {view === "accounts" && <>
                 <button type="button" id="board-search" className="secondary" aria-label="搜索与筛选" title="搜索与筛选"

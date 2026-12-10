@@ -138,6 +138,10 @@ try {
   await page.locator('#management-key').fill('ui-test-management');
   await page.locator('#login-form button').click();
   await page.getByRole('article', { name: 'Existing subscription' }).waitFor();
+  assert.equal(await page.getByRole('heading', { name: '账号管理', level: 1 }).count(), 1);
+  assert.equal(await page.locator('#page-title').getAttribute('class'), 'visually-hidden');
+  assert.equal(await page.locator('.board-account-count').textContent(), '3 个账号');
+  assert.equal(await page.locator('[data-view="accounts"]').textContent(), '账号管理');
   const connection = page.getByRole('region', { name: '启动与中转' });
   await connection.getByText('未下载启动脚本').waitFor();
   await connection.getByText('还没有记录').waitFor();
@@ -286,7 +290,7 @@ try {
     await page.setViewportSize({ width, height: 840 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `Account workspace overflows at ${width}px`);
     assert.equal(await page.getByRole('navigation').count(), 1);
-    assert.equal(await page.getByRole('button', { name: /账户管理/ }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.getByRole('button', { name: /账号管理/ }).getAttribute('aria-pressed'), 'true');
     const tileDimensions = await page.locator('.account-tile').evaluateAll(tiles => tiles.map(tile => {
       const {width, height} = tile.getBoundingClientRect();
       return [width, height];

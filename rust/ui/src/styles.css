@@ -3872,3 +3872,20 @@
     .tile-route > span { display: none; }
   }
 }
+
+@layer routedeck {
+  .board-account-count {
+    display: flex;
+    gap: 0.32rem;
+    align-items: baseline;
+    margin: 0;
+    padding-inline: 0.16rem;
+    color: #515c74;
+    font-size: 0.81rem;
+  }
+  .board-account-count strong {
+    color: #252d42;
+    font-size: 1.05rem;
+    font-variant-numeric: tabular-nums;
+  }
+}
