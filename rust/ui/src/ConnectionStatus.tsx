@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Boxes, Route, Terminal } from "lucide-react";
 import type { LauncherSelection } from "./LaunchDialog";
-import { channelNames, type Account, type Api } from "./types";
+import { channelNames, type Account } from "./types";
+import type { ReadCache } from "./readCache";
 
 interface RouteEvent {
   ts: number;
@@ -10,27 +11,26 @@ interface RouteEvent {
   status: string;
 }
 
-export function ConnectionStatus({ api, revision, launch, accounts, pooled }: {
-  api: Api;
-  revision: number;
+export function ConnectionStatus({ cache, launch, accounts, pooled }: {
+  cache: ReadCache;
   launch?: LauncherSelection;
   accounts: Account[];
   pooled: Account[];
 }) {
-  const [result, setResult] = useState<{ revision: number; event?: RouteEvent; failed?: true }>();
+  const [result, setResult] = useState<{ cache: ReadCache; event?: RouteEvent; failed?: true }>();
   useEffect(() => {
     const controller = new AbortController();
-    void api<{ rows: RouteEvent[] }>("/usage/events?page_size=1", { signal: controller.signal })
+    void cache.read<{ rows: RouteEvent[] }>("last-route", "/usage/events?page_size=1")
       .then(({ rows }) => {
-        if (!controller.signal.aborted) setResult({ revision, event: rows[0] });
+        if (!controller.signal.aborted) setResult({ cache, event: rows[0] });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setResult({ revision, failed: true });
+        if (!controller.signal.aborted) setResult({ cache, failed: true });
       });
     return () => controller.abort();
-  }, [api, revision]);
+  }, [cache]);
 
-  const current = result?.revision === revision ? result : undefined;
+  const current = result?.cache === cache ? result : undefined;
   const route = current?.event;
   const account = route && accounts.find(item => item.id === route.auth_file);
   const configured = pooled.filter(item => item.models.length > 0);

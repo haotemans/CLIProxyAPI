@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { Grid3x3, RefreshCw } from "lucide-react";
-import type { Api, Summary } from "./types";
+import type { Summary } from "./types";
+import type { ReadCache } from "./readCache";
 import { formatNumber as num, message } from "./types";
 
 const DAY = 86400000;
@@ -9,13 +10,13 @@ type Range = 90 | 365;
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 const keyFor = (timestamp: number) =>
   new Date(timestamp).toISOString().slice(0, 10);
-const dateLabel = (timestamp: number) =>
-  new Intl.DateTimeFormat("zh-CN", {
+const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
     timeZone: "UTC",
     month: "long",
     day: "numeric",
     weekday: "long",
-  }).format(timestamp);
+  });
+const dateLabel = (timestamp: number) => dateFormatter.format(timestamp);
 
 interface CalendarDay {
   timestamp: number;
@@ -49,13 +50,11 @@ function tokenLabel(day: CalendarDay) {
 }
 
 export function ActivityHeatmap({
-  api,
-  revision,
+  cache,
   variant = "full",
   onUsage,
 }: {
-  api: Api;
-  revision: number;
+  cache: ReadCache;
   variant?: "full" | "board";
   onUsage?: () => void;
 }) {
@@ -80,7 +79,8 @@ export function ActivityHeatmap({
     });
     setData(undefined);
     setError("");
-    void api<Summary>(`/usage/summary?${query}`, { signal: controller.signal })
+    const cacheKey = `heatmap:${start}:${range}`;
+    void cache.read<Summary>(cacheKey, `/usage/summary?${query}`)
       .then((summary) => {
         if (controller.signal.aborted) return;
         if (
@@ -97,8 +97,10 @@ export function ActivityHeatmap({
               row.unmetered_requests > row.requests ||
               (row.requests > row.unmetered_requests && row.total_tokens == null),
           )
-        )
+        ) {
+          cache.forget(cacheKey);
           throw new Error("每日 Token 数据格式无效。");
+        }
         const rows = new Map(summary.rows.map((row) => [row.key, row]));
         const days = Array.from({ length: range }, (_, index): CalendarDay => {
           const timestamp = start + index * DAY;
@@ -131,7 +133,7 @@ export function ActivityHeatmap({
         if (!controller.signal.aborted) setError(message(error));
       });
     return () => controller.abort();
-  }, [api, revision, retry, range]);
+  }, [cache, retry, range]);
 
   useEffect(() => {
     if (!data || !scroll.current) return;

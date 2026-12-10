@@ -39,6 +39,7 @@ import { AccountDialog, APIKeyChannelDialog, DeleteDialog, ImportDialog } from "
 import { OAuthDialog } from "./OAuthDialog";
 import { LaunchDialog, type ClientLauncher, type LauncherSelection } from "./LaunchDialog";
 import { ConnectionStatus } from "./ConnectionStatus";
+import { createReadCache, type ReadCache } from "./readCache";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { TwoFactor } from "./TwoFactor";
 import { quotaWindows } from "./AccountSnapshot";
@@ -70,9 +71,10 @@ const titles: Record<View, string> = {
 };
 
 export function App() {
-  const [key, setKey] = useState("");
+  const [session, setSession] = useState<{ key: string; accounts: Account[] }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const key = session?.key ?? "";
   const api = useMemo(() => makeApi(key), [key]);
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -81,9 +83,9 @@ export function App() {
     const form = event.currentTarget;
     const entered = String(new FormData(form).get("key"));
     try {
-      await makeApi(entered)("/accounts");
+      const { accounts } = await makeApi(entered)<{ accounts: Account[] }>("/accounts");
       form.reset();
-      setKey(entered);
+      setSession({ key: entered, accounts });
     } catch (error) {
       setError(message(error));
     } finally {
@@ -95,11 +97,12 @@ export function App() {
       <a className="skip-link" href="#content">
         跳至主要内容
       </a>
-      {key ? (
+      {session ? (
         <Workspace
           api={api}
+          initialAccounts={session.accounts}
           logout={() => {
-            setKey("");
+            setSession(undefined);
             document.title = "登录 · RouteDeck";
           }}
         />
@@ -178,8 +181,8 @@ function RouteSignal() {
   );
 }
 
-function Workspace({ api, logout }: { api: Api; logout: () => void }) {
-  const [accounts, setAccounts] = useState<Account[]>([]);
+function Workspace({ api, initialAccounts, logout }: { api: Api; initialAccounts: Account[]; logout: () => void }) {
+  const [accounts, setAccounts] = useState(initialAccounts);
   const [today, setToday] = useState<Summary>(emptySummary);
   const [capabilities, setCapabilities] = useState<Capabilities>();
   const [view, setView] = useState<View>("accounts");
@@ -236,8 +239,9 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   const [lastLaunch, setLastLaunch] = useState<LauncherSelection>();
   const [deleting, setDeleting] = useState<Account>();
   const [revision, setRevision] = useState(0);
+  const cache = useMemo(() => createReadCache(api), [api, revision]);
   const request = useRef(0);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (initial = false) => {
     const version = ++request.current;
     setBusy(true);
     const now = Date.now();
@@ -261,22 +265,22 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
     );
     try {
       const [list, summary, supported] = await Promise.all([
-        api<{ accounts: Account[] }>("/accounts"),
+        initial ? undefined : api<{ accounts: Account[] }>("/accounts"),
         api<Summary>(`/usage/summary?${params}`),
         api<Capabilities>("/capabilities"),
       ]);
       if (request.current !== version) return;
-      setAccounts(list.accounts);
+      if (list) setAccounts(list.accounts);
       setToday(summary);
       setCapabilities(supported);
       setNotice("数据已更新");
-      setRevision((value) => value + 1);
+      if (!initial) setRevision((value) => value + 1);
     } finally {
       if (request.current === version) setBusy(false);
     }
   }, [api]);
   useEffect(() => {
-    void refresh().catch((error: unknown) => setNotice(message(error)));
+    void refresh(true).catch((error: unknown) => setNotice(message(error)));
     return () => {
       request.current++;
     };
@@ -416,9 +420,9 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
             <section id="accounts-view" className="account-deck tile-deck" aria-labelledby="accounts-heading">
               <h2 id="accounts-heading" className="visually-hidden">渠道与账号</h2>
               <div className="account-top-activity">
-                <ActivityHeatmap api={api} revision={revision} variant="board" onUsage={() => setView("usage")} />
+                <ActivityHeatmap cache={cache} variant="board" onUsage={() => setView("usage")} />
               </div>
-              <ConnectionStatus api={api} revision={revision} launch={lastLaunch} accounts={accounts} pooled={routable.filter(account => account.in_pool)} />
+              <ConnectionStatus cache={cache} launch={lastLaunch} accounts={accounts} pooled={routable.filter(account => account.in_pool)} />
               <div className="channel-workspace">
                 <div className="channel-rail">
                   <div className="channel-strip" role="group" aria-label="按渠道查看账号">
@@ -550,9 +554,8 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
           )}
           {view === "usage" && (
             <UsageView
-              api={api}
+              cache={cache}
               accounts={accounts}
-              revision={revision}
               notify={setNotice}
             />
           )}
@@ -996,14 +999,12 @@ function QuotaDisplay({ account }: { account: Account }) {
 }
 
 function UsageView({
-  api,
+  cache,
   accounts,
-  revision,
   notify,
 }: {
-  api: Api;
+  cache: ReadCache;
   accounts: Account[];
-  revision: number;
   notify: (message: string) => void;
 }) {
   const [days, setDays] = useState("7");
@@ -1017,7 +1018,8 @@ function UsageView({
       to: String(Date.now()),
       group_by: group,
     });
-    void api<Summary>(`/usage/summary?${query}`, { signal: controller.signal })
+    const cacheKey = `summary:${Math.floor(Date.now() / 86400000)}:${days}:${group}`;
+    void cache.read<Summary>(cacheKey, `/usage/summary?${query}`)
       .then((value) => {
         if (!controller.signal.aborted) setSummary(value);
       })
@@ -1025,14 +1027,14 @@ function UsageView({
         if (!controller.signal.aborted) notify(message(error));
       });
     return () => controller.abort();
-  }, [api, days, group, revision, notify]);
+  }, [cache, days, group, notify]);
   const names = new Map(accounts.map((account) => [account.id, account.name]));
   const label = (key: string) =>
     group === "auth_file" ? (names.get(key) ?? key) : key;
   const rows = summary?.rows ?? [];
   return (
     <section id="usage-view" className="panel">
-      <ActivityHeatmap api={api} revision={revision} />
+      <ActivityHeatmap cache={cache} />
       <div className="section-heading">
         <div>
           <h2>用量明细</h2>

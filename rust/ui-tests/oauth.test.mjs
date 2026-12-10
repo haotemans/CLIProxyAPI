@@ -145,6 +145,22 @@ try {
   const connection = page.getByRole('region', { name: '启动与中转' });
   await connection.getByText('未下载启动脚本').waitFor();
   await connection.getByText('还没有记录').waitFor();
+  await page.locator('#heatmap-grid').waitFor();
+  await page.waitForFunction(() => !document.querySelector('#refresh').disabled);
+  const usageCount = () => ({
+    accounts: calls.filter(call => call.method === 'GET' && call.path === '/api/v1/accounts').length,
+    heatmap: calls.filter(call => call.query.group_by === 'day').length,
+    latest: calls.filter(call => call.path === '/api/v1/usage/events').length,
+  });
+  const loaded = usageCount();
+  assert.deepEqual(loaded, {accounts: 1, heatmap: 1, latest: 1});
+  await page.locator('[data-view="usage"]').click();
+  await page.locator('#heatmap-grid').waitFor();
+  await page.locator('[data-view="accounts"]').click();
+  await page.locator('#heatmap-grid').waitFor();
+  await connection.getByText('还没有记录').waitFor();
+  assert.deepEqual(usageCount(), loaded, 'Returning to a view within the cache window reuses its data.');
+
   await connection.locator('summary').click();
   await connection.getByText('claude-sonnet', { exact: true }).waitFor();
   assert.equal(await connection.getByText('gemini-pro', { exact: true }).count(), 0);
