@@ -2576,3 +2576,241 @@
     .activity-heatmap .heatmap-range select { min-block-size: 2.75rem; }
   }
 }
+
+@layer routedeck {
+  /* Account workspace: one channel rail, one list, details on demand. */
+  .account-deck {
+    --account-edge: #e4e5ed;
+    --account-ink: #242537;
+    --account-quiet: #575b70;
+    --account-selected: #efecfb;
+    container-name: account-deck;
+  }
+
+  .account-metrics {
+    gap: 0;
+    background: #fff;
+    border: 1px solid #e4e5ed;
+    border-radius: 1rem;
+    overflow: hidden;
+    margin-block-end: 1.55rem;
+  }
+
+  .account-metrics .metric {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.65rem;
+    min-block-size: 4.65rem;
+    padding: 0.65rem 0.85rem;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .account-metrics .metric + .metric { border-inline-start: 1px solid #e4e5ed; }
+  .account-metrics .metric-icon {
+    position: static;
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    inline-size: 2rem;
+    block-size: 2rem;
+    margin: 0;
+  }
+  .account-metrics .metric-icon svg { inline-size: 1rem; block-size: 1rem; }
+  .account-metrics .metric :is(p, strong, small) { grid-column: 2; margin: 0; padding: 0; }
+  .account-metrics .metric p { color: #575b70; font-size: 0.75rem; }
+  .account-metrics .metric strong { font-size: clamp(1.1rem, 1rem + 0.35vw, 1.5rem); line-height: 1.2; overflow-wrap: anywhere; }
+  .account-metrics .metric small { font-size: 0.7rem; }
+
+  .channel-workspace {
+    display: grid;
+    grid-template-columns: 12.25rem minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+    color: var(--account-ink);
+  }
+
+  .channel-rail, .channel-content {
+    min-inline-size: 0;
+    background: #fff;
+    border: 1px solid var(--account-edge);
+    border-radius: 1rem;
+  }
+
+  .channel-rail { padding: 0.55rem; }
+  .channel-rail > p {
+    margin: 0.5rem 0.5rem 0.55rem;
+    font-size: 0.76rem;
+    font-weight: 640;
+    color: var(--account-quiet);
+  }
+
+  .channel-workspace .channel-strip {
+    display: grid;
+    gap: 0.24rem;
+    margin: 0;
+  }
+
+  .channel-workspace .channel-strip button {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.46rem;
+    min-block-size: 2.75rem;
+    padding: 0.26rem 0.45rem;
+    border: 1px solid transparent;
+    border-radius: 0.66rem;
+    background: transparent;
+    color: var(--account-ink);
+    text-align: start;
+    font-size: 0.8rem;
+    font-weight: 640;
+    overflow-wrap: anywhere;
+  }
+
+  .channel-workspace .channel-strip button:hover:not(:disabled) { background: #f6f5fa; }
+  .channel-workspace .channel-strip button[aria-pressed="true"] {
+    background: var(--account-selected);
+    border-color: #d8d1ef;
+    color: #442b8a;
+  }
+
+  .channel-workspace .channel-strip .channel-count {
+    padding: 0.13rem 0.4rem;
+    border-radius: 0.4rem;
+    background: #f0f0f5;
+    color: var(--account-quiet);
+    font-size: 0.7rem;
+    white-space: nowrap;
+  }
+  .channel-workspace .channel-strip [aria-pressed="true"] .channel-count {
+    background: #fff;
+    color: #442b8a;
+  }
+
+  .channel-mark, .channel-workspace .channel-strip .channel-mark {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 1.7rem;
+    block-size: 1.7rem;
+    padding: 0;
+    border-radius: 0.45rem;
+    background: var(--mark-bg, #eeeff4);
+    color: var(--mark-ink, #4b4f68);
+  }
+  [data-tone="antigravity"] { --mark-bg: #eee9ff; --mark-ink: #6247b0; }
+  [data-tone="codex"] { --mark-bg: #e8edf6; --mark-ink: #40577f; }
+  [data-tone="openai"] { --mark-bg: #e3f3ee; --mark-ink: #27654e; }
+  [data-tone="anthropic"] { --mark-bg: #faeee5; --mark-ink: #8b492c; }
+  [data-tone="gemini"] { --mark-bg: #e7eeff; --mark-ink: #415c99; }
+
+  .channel-content { padding: clamp(0.65rem, 2vw, 1.25rem); }
+  .channel-content > .filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0.5rem;
+    padding: 0 0 0.7rem;
+    margin-block-end: 0.85rem;
+    background: transparent;
+    border: 0;
+    border-block-end: 1px solid var(--account-edge);
+    border-radius: 0;
+  }
+  .channel-content .filter-field label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .channel-content .filter-field, .channel-content .search-field { min-inline-size: 0; }
+  .channel-content .search-field { max-inline-size: none; }
+  .channel-content .filter-field select { inline-size: 100%; }
+  .channel-content :is(input[type="search"], select) {
+    min-block-size: 2.75rem;
+    padding-block: 0.5rem;
+    border-color: #878ba1;
+  }
+  .channel-content .result-count {
+    grid-column: 1 / -1;
+    margin-inline-start: 0;
+    color: var(--account-quiet);
+    font-size: 0.75rem;
+  }
+
+  .channel-workspace .channel-results[data-channel] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+
+  .channel-workspace .channel-heading { font-size: 1.15rem; margin-block: 0 0.75rem; }
+  .channel-workspace .count-label {
+    background: #f0f0f5;
+    color: var(--account-quiet);
+    padding: 0.15rem 0.46rem;
+  }
+  .channel-workspace .credential-section { margin-block: 0.75rem 0; }
+  .channel-workspace .credential-section h4 {
+    gap: 0.38rem;
+    margin-block-end: 0.36rem;
+    color: var(--account-quiet);
+    font-size: 0.8rem;
+  }
+  .credential-mark { display: inline-flex; }
+  .channel-workspace .account-grid { grid-template-columns: minmax(0, 1fr); gap: 0.36rem; }
+  .channel-workspace .account-card, .channel-workspace .account-card:hover {
+    padding: 0;
+    min-block-size: 0;
+    border: 1px solid var(--account-edge);
+    border-radius: 0.74rem;
+    box-shadow: none;
+    opacity: 1;
+  }
+  .channel-workspace .account-card:focus-within { border-color: #8c7bc3; }
+
+  .account-row {
+    display: grid;
+    grid-template-columns: 1.7rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.58rem;
+    min-block-size: 3.6rem;
+    padding: 0.5rem 0.65rem;
+  }
+  summary.account-row { cursor: pointer; list-style: none; border-radius: 0.7rem; }
+  summary.account-row::-webkit-details-marker { display: none; }
+  summary.account-row:hover { background: #f8f7fc; }
+  summary.account-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .account-chevron { justify-self: center; rotate: -90deg; color: var(--account-quiet); }
+  .account-details[open] .account-chevron { rotate: 0deg; }
+  .account-identity {
+    display: grid;
+    gap: 0.05rem;
+    overflow-wrap: anywhere;
+    font-size: 0.88rem;
+  }
+  .account-identity > span { font-size: 0.75rem; color: var(--account-quiet); }
+  .account-row .pill { font-size: 0.7rem; color: #24543e; background: #eaf5ee; }
+  .account-row .pill.off { color: #565a6c; background: #f0f0f5; }
+  .account-expanded { padding: 0.6rem 0.75rem 0.75rem; border-block-start: 1px solid var(--account-edge); }
+  .account-expanded .account-note { min-block-size: 0; }
+  .account-expanded .card-body { min-block-size: 0; margin-block: 0.4rem; }
+  .account-expanded .card-actions { margin-block-start: 0.45rem; }
+
+  @container account-deck (width < 46rem) {
+    .channel-workspace { grid-template-columns: minmax(0, 1fr); gap: 0.65rem; }
+    .channel-workspace .channel-strip { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); }
+  }
+
+  @container account-deck (width < 28rem) {
+    .channel-content > .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .channel-content .search-field { grid-column: 1 / -1; }
+    .channel-workspace .channel-strip { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.2rem), 1fr)); }
+    .channel-workspace .channel-strip button { font-size: 0.75rem; }
+  }
+
+  @media (width < 1200px) {
+    .account-metrics .metric:nth-child(3) { border-inline-start: 0; }
+    .account-metrics .metric:nth-child(n+3) { border-block-start: 1px solid #e4e5ed; }
+  }
+
+  @media (forced-colors: active) {
+    .channel-workspace .channel-strip button[aria-pressed="true"] { border-color: Highlight; }
+    .account-row .pill { border: 1px solid currentColor; }
+  }
+}

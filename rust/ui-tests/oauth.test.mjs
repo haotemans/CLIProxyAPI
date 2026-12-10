@@ -121,8 +121,16 @@ try {
   assert.equal(await page.locator('.skip-link').evaluate((element) => element === document.activeElement), true);
   await page.locator('#management-key').fill('ui-test-management');
   await page.locator('#login-form button').click();
-  await page.getByRole('heading', { name: 'Existing subscription' }).waitFor();
-  assert.equal(await page.getByRole('button', { name: '重新授权', exact: true }).count(), 1);
+  await page.getByRole('article', { name: 'Existing subscription' }).waitFor();
+  const existing = page.getByRole('article', { name: 'Existing subscription', exact: true });
+  const existingSummary = existing.locator('summary');
+  const reauthorize = existing.getByRole('button', { name: '重新授权', exact: true });
+  assert.equal(await reauthorize.count(), 0);
+  await existingSummary.focus();
+  await page.keyboard.press('Enter');
+  await reauthorize.waitFor();
+  await page.keyboard.press('Space');
+  await reauthorize.waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#account-count').textContent(), '3');
   await screenshot('accounts-desktop');
   await page.locator('#search').fill('example.com');
@@ -135,7 +143,9 @@ try {
   await channels.getByRole('button', { name: /Claude/ }).click();
   assert.equal(await page.locator('#accounts-body article').count(), 1);
   const antigravity = channels.getByRole('button', { name: /^Antigravity/ });
-  await antigravity.click();
+  await antigravity.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await antigravity.getAttribute('aria-pressed'), 'true');
   await page.locator('.channel-inventory-note').filter({ hasText: '尚未连接' }).waitFor();
   legacyInventory = { configured: true, skipped: 0, accounts: [
     { provider: 'antigravity', kind: 'oauth', name: 'ag-1', email: 'demo-one@example.test', enabled: true },
@@ -172,7 +182,7 @@ try {
     assert.equal(await page.getByRole('button', { name: /账户管理/ }).getAttribute('aria-pressed'), 'true');
   }
   await page.setViewportSize({ width: 375, height: 844 });
-  assert.equal(await page.locator('#accounts-body button').first().isVisible(), true);
+  assert.equal(await page.locator('#accounts-body summary').first().isVisible(), true);
   await page.locator('#add-account').click();
   await page.locator('#account-dialog').waitFor();
   const scrollBeforeModalWheel = await page.evaluate(() => window.scrollY);
@@ -287,17 +297,22 @@ try {
   await page.locator('#account-key').fill('private-ui-upstream-secret');
   await page.locator('#account-models').fill('model-a, model-b, model-a');
   await page.locator('#account-form button[type=submit]').click();
-  await page.getByRole('heading', { name: 'Created API account' }).waitFor();
+  await page.getByRole('article', { name: 'Created API account' }).waitFor();
   assert.deepEqual(calls.find((call) => call.method === 'POST' && call.path === '/api/v1/accounts').body.models, ['model-a', 'model-b']);
   assert.equal((await page.content()).includes('private-ui-upstream-secret'), false);
-  const createdCard = page.locator('.account-card').filter({ has: page.getByRole('heading', { name: 'Created API account', exact: true }) });
+  const createdCard = page.getByRole('article', { name: 'Created API account', exact: true });
   await channels.getByRole('button', { name: 'Antigravity 3' }).click();
   assert.equal(await page.getByRole('region', { name: 'OAuth 账号 2' }).locator('article').count(), 2);
   assert.equal(await page.getByRole('region', { name: 'API Key 接入 1' }).locator('article').count(), 1);
   await screenshot('antigravity-oauth-api');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await screenshot('antigravity-mobile');
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('#kind-filter').selectOption('api_key');
   assert.equal(await page.locator('#accounts-body article').count(), 1);
   assert.match(await createdCard.textContent(), /OpenAI/);
+  await createdCard.locator('summary').click();
   await createdCard.getByRole('button', { name: '改渠道', exact: true }).click();
   await page.locator('#account-channel').selectOption('');
   await page.getByRole('button', { name: '保存渠道' }).click();
@@ -308,6 +323,7 @@ try {
   assert.equal(accounts.find((account) => account.id === 'created').protocol, 'openai');
   assert.equal(accounts.find((account) => account.id === 'created').base_url, 'https://api.openai.com/v1');
   await channels.getByRole('button', { name: /^全部渠道/ }).click();
+  await createdCard.locator('summary').click();
   await createdCard.getByRole('button', { name: '停用', exact: true }).click();
   await createdCard.getByRole('button', { name: '启用', exact: true }).waitFor();
   assert.equal(accounts.find((account) => account.id === 'created').enabled, false);
@@ -316,7 +332,7 @@ try {
   assert.ok(accounts.some((account) => account.id === 'created'));
   await createdCard.getByRole('button', { name: '删除 Created API account', exact: true }).click();
   await page.locator('#confirm-delete').click();
-  await page.getByRole('heading', { name: 'Created API account' }).waitFor({ state: 'hidden' });
+  await page.getByRole('article', { name: 'Created API account' }).waitFor({ state: 'hidden' });
   await page.locator('#import-codex').click();
   await page.locator('#import-name').fill('Imported test account');
   await page.locator('#import-file').setInputFiles({ name: 'oversize.json', mimeType: 'application/json', buffer: Buffer.alloc(129 * 1024, ' ') });
@@ -325,11 +341,12 @@ try {
   assert.equal(calls.some((call) => call.path === '/api/v1/accounts/import/codex'), false);
   await page.locator('#import-file').setInputFiles({ name: 'auth.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ type: 'codex', access_token: 'private-test-import-token' })) });
   await page.locator('#import-form button[type=submit]').click();
-  await page.getByRole('heading', { name: 'Imported test account' }).waitFor();
+  await page.getByRole('article', { name: 'Imported test account' }).waitFor();
   assert.equal((await page.content()).includes('private-test-import-token'), false);
+  await page.getByRole('article', { name: 'Imported test account', exact: true }).locator('summary').click();
   await page.getByRole('button', { name: '删除 Imported test account', exact: true }).click();
   await page.locator('#confirm-delete').click();
-  await page.getByRole('heading', { name: 'Imported test account' }).waitFor({ state: 'hidden' });
+  await page.getByRole('article', { name: 'Imported test account' }).waitFor({ state: 'hidden' });
   assert.equal(accounts.length, 3);
 
   await page.locator('#login-codex').click();
@@ -349,9 +366,10 @@ try {
   await page.locator('#oauth-submit').click();
   await page.locator('#oauth-status').filter({ hasText: '授权成功' }).waitFor();
   await page.locator('#oauth-close').click();
-  await page.getByRole('heading', { name: 'New browser subscription' }).waitFor();
+  await page.getByRole('article', { name: 'New browser subscription' }).waitFor();
 
-  await page.locator('.account-card').filter({ has: page.getByRole('heading', { name: 'Existing subscription', exact: true }) }).getByRole('button', { name: '重新授权', exact: true }).click();
+  await existingSummary.click();
+  await reauthorize.click();
   assert.equal(await page.locator('#oauth-name').inputValue(), 'Existing subscription');
   await page.locator('#oauth-start').click();
   await page.locator('#oauth-link-panel').waitFor();

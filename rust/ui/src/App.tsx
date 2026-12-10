@@ -5,6 +5,9 @@ import {
   ArrowDownToLine,
   ArrowRight,
   Check,
+  ChevronDown,
+  Fingerprint,
+  Globe2,
   Code2,
   Copy,
   KeyRound,
@@ -40,6 +43,20 @@ const accountChannel = (account: Account): Channel =>
   isOAuth(account) ? "codex" : (account.display_channel ?? account.protocol);
 const accountKind = (account: Account): AccountKind => isOAuth(account) ? "oauth" : "api_key";
 const legacyKind = (account: LegacyAccount): AccountKind => account.kind ?? "unknown";
+const channelIcons = {
+  all: LayoutGrid,
+  antigravity: Zap,
+  codex: Code2,
+  openai: Globe2,
+  anthropic: Fingerprint,
+  gemini: Sparkles,
+} as const;
+
+function ChannelMark({ id }: { id: "all" | Channel }) {
+  const Icon = channelIcons[id];
+  return <span className="channel-mark" data-tone={id} aria-hidden="true"><Icon size={16} /></span>;
+}
+
 const kinds = Object.keys(accountKindNames) as AccountKind[];
 const emptySummary: Summary = {
   rows: [],
@@ -329,7 +346,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
               </button>
             </div>
           </div>
-          {view !== "usage" && <section className="metrics" aria-label="今日概览">
+          {view !== "usage" && <section className={view === "accounts" ? "metrics account-metrics" : "metrics"} aria-label="今日概览">
             <Metric
               icon={<LayoutGrid />}
               label="全部账户"
@@ -359,8 +376,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
               <div className="section-heading">
                 <div>
                   <h2 id="accounts-heading">
-                    你的账户
-                    <span className="count-label">{totalAccounts}</span>
+                    渠道与账号
                   </h2>
                 </div>
                 <div className="actions">
@@ -385,101 +401,109 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                   </button>
                 </div>
               </div>
-              <div className="channel-strip" role="group" aria-label="按渠道查看账号">
-                <button type="button" className="secondary" aria-pressed={channel === "all"} onClick={() => setChannel("all")}>
-                  全部渠道 <span>{totalAccounts}</span>
-                </button>
-                {groups.map(({ id, total }) => (
-                  <button key={id} type="button" className="secondary" aria-pressed={channel === id} onClick={() => setChannel(id)}>
-                    {channelNames[id]} <span>{id === "antigravity" && !inventory?.configured && !total ? "未连接" : total}</span>
-                  </button>
-                ))}
+              <div className="channel-workspace">
+                <div className="channel-rail">
+                  <p aria-hidden="true">渠道</p>
+                  <div className="channel-strip" role="group" aria-label="按渠道查看账号">
+                    <button type="button" className="secondary" aria-controls="accounts-body" aria-pressed={channel === "all"} onClick={() => setChannel("all")}>
+                      <ChannelMark id="all" />全部渠道 <span className="channel-count">{totalAccounts}</span>
+                    </button>
+                    {groups.map(({ id, total }) => (
+                      <button key={id} type="button" className="secondary" aria-controls="accounts-body" aria-pressed={channel === id} onClick={() => setChannel(id)}>
+                        <ChannelMark id={id} />{channelNames[id]} <span className="channel-count">{id === "antigravity" && !inventory?.configured && !total ? "未连接" : total}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="channel-content">
+                  <search className="filters">
+                    <div className="search-field">
+                      <label htmlFor="search" className="visually-hidden">
+                        搜索账户
+                      </label>
+                      <Search size={17} />
+                      <input
+                        id="search"
+                        type="search"
+                        name="query"
+                        placeholder="搜索账号"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                      />
+                    </div>
+                    <div className="filter-field">
+                      <label htmlFor="state-filter">状态</label>
+                      <select
+                        id="state-filter"
+                        value={state}
+                        onChange={(event) => setState(event.target.value)}
+                      >
+                        <option value="">全部状态</option>
+                        <option value="enabled">已启用</option>
+                        <option value="disabled">已停用</option>
+                      </select>
+                    </div>
+                    <div className="filter-field">
+                      <label htmlFor="kind-filter">接入方式</label>
+                      <select id="kind-filter" value={kind} onChange={(event) => setKind(event.target.value)}>
+                        <option value="">全部方式</option>
+                        {kinds.map((kind) => <option key={kind} value={kind}>{accountKindNames[kind]}</option>)}
+                      </select>
+                    </div>
+                    <span className={needle || state || kind || (channel === "antigravity" && !inventory?.configured && !groupTotal) ? "result-count" : "visually-hidden"} role="status">
+                      {channel === "antigravity" && !inventory?.configured && !groupTotal
+                        ? "账号数量未读取"
+                        : `显示 ${visibleCount} / ${groupTotal} 个`}
+                    </span>
+                  </search>
+                  {inventoryNote && (channel === "antigravity" || inventory?.configured || inventoryUnavailable) && (
+                    <p className="channel-inventory-note">{inventoryNote}</p>
+                  )}
+                  <div id="accounts-body" className="channel-results" data-channel={channel}>
+                    {activeGroups.filter((group) => group.native.length || group.readOnly.length).map((group) => (
+                      <section key={group.id} aria-labelledby={`channel-${group.id}`}>
+                        <h3 id={`channel-${group.id}`} className="channel-heading">
+                          <ChannelMark id={group.id} />
+                          {channelNames[group.id]} <span className="count-label">{group.total} 个账号</span>
+                        </h3>
+                        {group.kinds.map(({ kind, total }) => {
+                          const native = group.native.filter((account) => accountKind(account) === kind);
+                          const readOnly = group.readOnly.filter((account) => legacyKind(account) === kind);
+                          if (!native.length && !readOnly.length) return null;
+                          return (
+                            <section className="credential-section" key={kind} aria-labelledby={`channel-${group.id}-${kind}`}>
+                              <h4 id={`channel-${group.id}-${kind}`}><span className="credential-mark" aria-hidden="true">{kind === "oauth" ? <ShieldCheck size={15} /> : kind === "api_key" ? <KeyRound size={15} /> : <Server size={15} />}</span>{accountKindNames[kind]} <span className="count-label">{total}</span></h4>
+                              <div className="account-grid">
+                                {native.map((account) => (
+                                  <AccountCard
+                                    key={account.id}
+                                    account={account}
+                                    api={api}
+                                    refresh={refresh}
+                                    notify={setNotice}
+                                    authorize={openOAuth}
+                                    editChannel={setEditingChannel}
+                                    remove={setDeleting}
+                                  />
+                                ))}
+                                {readOnly.map((account, index) => (
+                                  <LegacyAccountCard key={`${account.name}-${index}`} account={account} />
+                                ))}
+                              </div>
+                            </section>
+                          );
+                        })}
+                      </section>
+                    ))}
+                  </div>
+                  {!visibleCount && (channel !== "antigravity" || inventory?.configured || groupTotal > 0) && (
+                    <div id="account-empty" className="empty">
+                      <LayoutGrid />
+                      <h3>{groupTotal ? "没有找到匹配账户" : "此处暂无可显示的账户"}</h3>
+                    </div>
+                  )}
+                </div>
               </div>
-              <search className="filters">
-                <div className="search-field">
-                  <label htmlFor="search" className="visually-hidden">
-                    搜索账户
-                  </label>
-                  <Search size={17} />
-                  <input
-                    id="search"
-                    type="search"
-                    name="query"
-                    placeholder="搜索名称、邮箱、模型或备注"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                  />
-                </div>
-                <div className="filter-field">
-                  <label htmlFor="state-filter">状态</label>
-                  <select
-                    id="state-filter"
-                    value={state}
-                    onChange={(event) => setState(event.target.value)}
-                  >
-                    <option value="">全部状态</option>
-                    <option value="enabled">已启用</option>
-                    <option value="disabled">已停用</option>
-                  </select>
-                </div>
-                <div className="filter-field">
-                  <label htmlFor="kind-filter">接入方式</label>
-                  <select id="kind-filter" value={kind} onChange={(event) => setKind(event.target.value)}>
-                    <option value="">全部方式</option>
-                    {kinds.map((kind) => <option key={kind} value={kind}>{accountKindNames[kind]}</option>)}
-                  </select>
-                </div>
-                <span className="result-count" role="status">
-                  {channel === "antigravity" && !inventory?.configured && !groupTotal
-                    ? "账号数量未读取"
-                    : `显示 ${visibleCount} / ${groupTotal} 个`}
-                </span>
-              </search>
-              {inventoryNote && (channel === "antigravity" || inventory?.configured || inventoryUnavailable) && (
-                <p className="channel-inventory-note">{inventoryNote}</p>
-              )}
-              <div id="accounts-body" className="channel-results" data-channel={channel}>
-                {activeGroups.filter((group) => group.native.length || group.readOnly.length).map((group) => (
-                  <section key={group.id} aria-labelledby={`channel-${group.id}`}>
-                    <h3 id={`channel-${group.id}`} className="channel-heading">
-                      {channelNames[group.id]} <span className="count-label">{group.total} 个账户</span>
-                    </h3>
-                    {group.kinds.map(({ kind, total }) => {
-                      const native = group.native.filter((account) => accountKind(account) === kind);
-                      const readOnly = group.readOnly.filter((account) => legacyKind(account) === kind);
-                      if (!native.length && !readOnly.length) return null;
-                      return (
-                        <section className="credential-section" key={kind} aria-labelledby={`channel-${group.id}-${kind}`}>
-                          <h4 id={`channel-${group.id}-${kind}`}>{accountKindNames[kind]} <span className="count-label">{total}</span></h4>
-                          <div className="account-grid">
-                            {native.map((account) => (
-                              <AccountCard
-                                key={account.id}
-                                account={account}
-                                api={api}
-                                refresh={refresh}
-                                notify={setNotice}
-                                authorize={openOAuth}
-                                editChannel={setEditingChannel}
-                                remove={setDeleting}
-                              />
-                            ))}
-                            {readOnly.map((account, index) => (
-                              <LegacyAccountCard key={`${account.name}-${index}`} account={account} />
-                            ))}
-                          </div>
-                        </section>
-                      );
-                    })}
-                  </section>
-                ))}
-              </div>
-              {!visibleCount && (channel !== "antigravity" || inventory?.configured || groupTotal > 0) && (
-                <div id="account-empty" className="empty">
-                  <LayoutGrid />
-                  <h3>{groupTotal ? "没有找到匹配账户" : "此处暂无可显示的账户"}</h3>
-                </div>
-              )}
             </section>
           )}
           {view === "usage" && (
@@ -555,18 +579,26 @@ function Metric({
   );
 }
 
-function LegacyAccountCard({ account }: { account: LegacyAccount }) {
+function AccountStatus({ enabled, managementOnly = false }: { enabled: boolean; managementOnly?: boolean }) {
   return (
-    <article className="account-card inherited-account">
-      <div className="card-top">
-        <span className="provider-icon" aria-hidden="true"><Sparkles size={20} /></span>
-        <span className={`pill ${account.enabled ? "" : "off"}`}>
-          <i />{account.enabled ? "已启用" : "已停用"}
-        </span>
-      </div>
-      <h3>{account.email ?? account.name}</h3>
-      <p className="account-subtitle">{accountKindNames[legacyKind(account)]} <span title="来自原 CLIProxyAPI，不参与 RouteDeck 中转">只读</span></p>
+    <span className={`pill ${enabled ? "" : "off"}`}>
+      <i />{enabled ? (managementOnly ? "仅管理" : "已启用") : "已停用"}
+    </span>
+  );
+}
 
+function LegacyAccountCard({ account }: { account: LegacyAccount }) {
+  const label = account.email ?? account.name;
+  return (
+    <article className="account-card inherited-account" aria-label={label}>
+      <div className="account-row">
+        <ChannelMark id={account.provider} />
+        <div className="account-identity">
+          <strong>{label}</strong>
+          <span>旧 CLIProxyAPI · 只读</span>
+        </div>
+        <AccountStatus enabled={account.enabled} />
+      </div>
     </article>
   );
 }
@@ -607,118 +639,104 @@ function AccountCard({
       className={`account-card ${account.enabled ? "" : "disabled-card"}`}
       aria-labelledby={`name-${account.id}`}
     >
-      <div className="card-top">
-        <span className={`provider-icon ${oauth ? "codex" : account.protocol}`}>
-          {oauth ? (
-            <Code2 />
-          ) : account.protocol === "gemini" ? (
-            <Sparkles />
-          ) : account.protocol === "anthropic" ? (
-            "A"
-          ) : (
-            "O"
-          )}
-        </span>
-        <span className={`pill ${account.enabled ? "" : "off"}`}>
-          <i />
-          {account.enabled ? (oauth ? "账户管理" : "已启用") : "已停用"}
-        </span>
-      </div>
-      <h3 id={`name-${account.id}`}>{account.name}</h3>
-      <p className="account-subtitle">
-        {oauth
-          ? (account.codex?.email ?? "邮箱未知")
-          : providerNames[account.protocol]}
-        <span>
-          {oauth ? (account.codex?.plan_type ?? "套餐未知") : "API Key"}
-        </span>
-      </p>
-      {account.note && <p className="account-note">{account.note}</p>}
-      <div className="card-body">
-        {oauth ? (
-          <QuotaDisplay account={account} />
-        ) : (
-          <>
-            <span className="field-caption">接入模型</span>
-            <div className="model-tags">
-              {account.models.map((model) => (
-                <span key={model}>{model}</span>
-              ))}
-            </div>
-            <p className="endpoint-text">{account.base_url}</p>
-          </>
-        )}
-      </div>
-      <div className="account-meta">
-        {oauth ? (
-          <>
-            <ShieldCheck size={14} />
-            {account.codex?.expires_at == null
-              ? "凭据到期时间未知"
-              : `到期 ${new Date(account.codex.expires_at).toLocaleString("zh-CN")}`}
-            <span className="management-only">代理待接入</span>
-          </>
-        ) : (
-          <>
-            <Server size={14} />
-            {account.enabled ? "参与 API 中转" : "已从中转池停用"}
-          </>
-        )}
-      </div>
-      <div className="card-actions">
-        {!oauth && (
-          <button className="ghost" type="button" disabled={busy} onClick={() => editChannel(account)}>
-            改渠道
-          </button>
-        )}
-        {oauth && (
-          <>
-            <button
-              className="secondary"
-              disabled={busy}
-              onClick={() => void run(`${path}/quota`)}
-            >
-              查询额度
-            </button>
+      <details className="account-details">
+        <summary className="account-row">
+          <ChevronDown className="account-chevron" size={16} aria-hidden="true" />
+          <span className="account-identity">
+            <strong id={`name-${account.id}`}>{account.name}</strong>
+            <span>{oauth ? (account.codex?.email ?? "邮箱未知") : providerNames[account.protocol]}</span>
+          </span>
+          <AccountStatus enabled={account.enabled} managementOnly={oauth} />
+        </summary>
+        <div className="account-expanded">
+          {account.note && <p className="account-note">{account.note}</p>}
+          <div className="card-body">
+            {oauth ? (
+              <QuotaDisplay account={account} />
+            ) : (
+              <>
+                <span className="field-caption">接入模型</span>
+                <div className="model-tags">
+                  {account.models.map((model) => (
+                    <span key={model}>{model}</span>
+                  ))}
+                </div>
+                <p className="endpoint-text">{account.base_url}</p>
+              </>
+            )}
+          </div>
+          <div className="account-meta">
+            {oauth ? (
+              <>
+                <ShieldCheck size={14} />
+                {account.codex?.expires_at == null
+                  ? "凭据到期时间未知"
+                  : `到期 ${new Date(account.codex.expires_at).toLocaleString("zh-CN")}`}
+                {account.codex?.plan_type && <span className="management-only">{account.codex.plan_type}</span>}
+              </>
+            ) : (
+              <>
+                <Server size={14} />
+                {account.enabled ? "参与 API 中转" : "已从中转池停用"}
+              </>
+            )}
+          </div>
+          <div className="card-actions">
+            {!oauth && (
+              <button className="ghost" type="button" disabled={busy} onClick={() => editChannel(account)}>
+                改渠道
+              </button>
+            )}
+            {oauth && (
+              <>
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => void run(`${path}/quota`)}
+                >
+                  查询额度
+                </button>
+                <button
+                  className="ghost"
+                  disabled={busy}
+                  onClick={() => authorize(account)}
+                >
+                  重新授权
+                </button>
+                <button
+                  className="icon-button"
+                  disabled={busy}
+                  aria-label={`刷新凭据 ${account.name}`}
+                  onClick={() => void run(`${path}/refresh`)}
+                >
+                  <RefreshCw size={15} />
+                </button>
+              </>
+            )}
             <button
               className="ghost"
               disabled={busy}
-              onClick={() => authorize(account)}
+              onClick={() =>
+                void run(
+                  path,
+                  "PATCH",
+                  JSON.stringify({ enabled: !account.enabled }),
+                )
+              }
             >
-              重新授权
+              {account.enabled ? "停用" : "启用"}
             </button>
             <button
-              className="icon-button"
+              className="icon-button delete-action"
               disabled={busy}
-              aria-label={`刷新凭据 ${account.name}`}
-              onClick={() => void run(`${path}/refresh`)}
+              aria-label={`删除 ${account.name}`}
+              onClick={() => remove(account)}
             >
-              <RefreshCw size={15} />
+              <Trash2 size={15} />
             </button>
-          </>
-        )}
-        <button
-          className="ghost"
-          disabled={busy}
-          onClick={() =>
-            void run(
-              path,
-              "PATCH",
-              JSON.stringify({ enabled: !account.enabled }),
-            )
-          }
-        >
-          {account.enabled ? "停用" : "启用"}
-        </button>
-        <button
-          className="icon-button delete-action"
-          disabled={busy}
-          aria-label={`删除 ${account.name}`}
-          onClick={() => remove(account)}
-        >
-          <Trash2 size={15} />
-        </button>
-      </div>
+          </div>
+        </div>
+      </details>
     </article>
   );
 }
