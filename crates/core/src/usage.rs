@@ -282,6 +282,47 @@ mod tests {
         assert_eq!(usage.events(injected).await.unwrap()["total"], 0);
     }
 
+    #[tokio::test]
+    async fn daily_summary_keeps_utc_midnight_and_unknown_tokens_distinct() {
+        let db = Database::open(":memory:").await.unwrap();
+        let usage = Usage(db);
+        let midnight = 86_400_000;
+        for (ts, total) in [
+            (midnight - 1, Some(17)),
+            (midnight, Some(0)),
+            (midnight + 1, None),
+            (midnight * 2, None),
+        ] {
+            usage
+                .record(Event {
+                    ts,
+                    provider: "openai".into(),
+                    account: "account-a".into(),
+                    status: "ok".into(),
+                    tokens: Tokens {
+                        total,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+        }
+        let query = UsageQuery {
+            from: Some(0),
+            to: Some(midnight * 2),
+            group_by: Some("day".into()),
+            ..Default::default()
+        };
+        let summary = usage.summary(query).await.unwrap();
+        let rows = summary["rows"].as_array().unwrap();
+        let day = |key: &str| rows.iter().find(|row| row["key"] == key).unwrap();
+        assert_eq!(day("1970-01-01")["total_tokens"], 17);
+        assert_eq!(day("1970-01-02")["total_tokens"], 0);
+        assert_eq!(day("1970-01-02")["unmetered_requests"], 1);
+        assert!(day("1970-01-03")["total_tokens"].is_null());
+    }
+
     #[test]
     fn anthropic_partial_usage_is_merged_without_summing_snapshots() {
         let mut tokens = Tokens::default();
