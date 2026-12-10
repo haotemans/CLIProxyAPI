@@ -373,10 +373,9 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
       </aside>
       <main id="content" tabIndex={-1} className="main-content">
         <div className="page-content">
-          <div className={`page-heading deck-hero ${view === "accounts" ? "tile-header" : ""}`}>
-            <h1 id="page-title" className={view === "accounts" ? "visually-hidden" : undefined}>{titles[view]}</h1>
-            {view === "accounts" && <p className="board-account-count"><strong>{num(totalAccounts)}</strong> 个账号</p>}
-            {view !== "twofactor" && <div className="heading-actions">
+          <h1 id="page-title" className="visually-hidden">{titles[view]}</h1>
+          {view !== "twofactor" && <div className="page-heading deck-hero page-controls">
+            <div className="heading-actions">
               {view === "accounts" && <>
                 <button type="button" id="board-search" className="secondary" aria-label="搜索与筛选" title="搜索与筛选"
                   aria-expanded={filtersOpen} aria-controls="account-filters" onClick={() => setFiltersOpen(open => !open)}>
@@ -411,8 +410,8 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                 <RefreshCw size={16} className={busy ? "spin" : ""} />
                 {view !== "accounts" && "刷新"}
               </button>
-            </div>}
-          </div>
+            </div>
+          </div>}
           {view === "accounts" && (
             <section id="accounts-view" className="account-deck tile-deck" aria-labelledby="accounts-heading">
               <h2 id="accounts-heading" className="visually-hidden">渠道与账号</h2>
@@ -489,9 +488,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                     </button>
                   )}
                   {channel === "codex" && (
-                    <div className="provider-entry" aria-label="Codex 接入">
-                      <ChannelMark id="codex" />
-                      <div><strong>Codex 订阅账号</strong><p>登录或导入后可查额度，不进入 API 中转。</p></div>
+                    <div className="provider-entry" role="group" aria-label="Codex 接入">
                       <div className="provider-actions">
                         <button type="button" className="secondary" onClick={() => setLauncher("codex")}><Server size={15} aria-hidden="true" />独立启动</button>
                         <button type="button" className="secondary" onClick={() => openOAuth()}><Plus size={15} aria-hidden="true" />登录 Codex</button>
@@ -500,11 +497,8 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                     </div>
                   )}
                   {channel === "antigravity" && (
-                    <div className="provider-entry" aria-label="Antigravity 接入">
-                      <ChannelMark id="antigravity" />
-                      <div><strong>Antigravity <small>旧账号只读</small></strong>
-                        <p className="channel-inventory-note">{inventoryNote || (groups.find(group => group.id === "antigravity")?.readOnly.length ? "可查看旧账号；订阅额度与登录请在官方客户端查看。" : "当前筛选下未显示旧账号。Google 登录请使用官方客户端。")}</p>
-                      </div>
+                    <div className="provider-entry" role="group" aria-label="Antigravity 接入">
+                      {inventoryNote && <p className="channel-inventory-note">{inventoryNote}</p>}
                       <div className="provider-actions">
                         <button type="button" className="secondary" onClick={() => setLauncher("antigravity")}><Server size={15} aria-hidden="true" />启动 CLI</button>
                         <a href="https://antigravity.google/docs/install/" target="_blank" rel="noreferrer">官方登录说明</a>
@@ -513,11 +507,9 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                     </div>
                   )}
                   {channel === "xai" && (
-                    <div className="provider-entry" aria-label="Grok Build 接入">
-                      <ChannelMark id="xai" />
-                      <div><strong>Grok Build <small>xAI API</small></strong><p>订阅在官方客户端登录；中转使用独立的 API Key。</p></div>
+                    <div className="provider-entry" role="group" aria-label="Grok Build 接入">
                       <div className="provider-actions">
-                        <a href="https://x.ai/build" target="_blank" rel="noreferrer">Grok Build 官网</a>
+                        <a href="https://x.ai/build" target="_blank" rel="noreferrer" aria-label="Grok Build 官网">官网</a>
                         <button type="button" className="secondary" onClick={() => setDialog("xai-api")}><KeyRound size={15} aria-hidden="true" />接入 xAI API</button>
                       </div>
                     </div>

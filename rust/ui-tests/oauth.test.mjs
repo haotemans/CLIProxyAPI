@@ -140,7 +140,7 @@ try {
   await page.getByRole('article', { name: 'Existing subscription' }).waitFor();
   assert.equal(await page.getByRole('heading', { name: '账号管理', level: 1 }).count(), 1);
   assert.equal(await page.locator('#page-title').getAttribute('class'), 'visually-hidden');
-  assert.equal(await page.locator('.board-account-count').textContent(), '3 个账号');
+  assert.equal(await page.locator('.board-account-count').count(), 0);
   assert.equal(await page.locator('[data-view="accounts"]').textContent(), '账号管理');
   const connection = page.getByRole('region', { name: '启动与中转' });
   await connection.getByText('未下载启动脚本').waitFor();
@@ -198,6 +198,7 @@ try {
   assert.equal(await page.locator('#accounts-body article').count(), 1);
   await channels.getByRole('button', { name: /^Codex/ }).click();
   const codexEntry = page.locator('[aria-label="Codex 接入"]');
+  assert.doesNotMatch(await codexEntry.textContent(), /Codex 订阅账号/);
   await codexEntry.getByRole('button', { name: '独立启动' }).click();
   const launcher = page.locator('#client-launch-dialog');
   await launcher.getByRole('button', { name: 'API Key', exact: true }).click();
@@ -248,7 +249,8 @@ try {
   await page.keyboard.press('Escape');
   await launcher.waitFor({ state: 'hidden' });
 
-  assert.match(await agEntry.textContent(), /旧账号只读/);
+  assert.match(await agEntry.locator('.channel-inventory-note').textContent(), /尚未连接/);
+  assert.doesNotMatch(await agEntry.textContent(), /Antigravity/);
   assert.equal(await agEntry.getByRole('link', { name: '官方登录说明' }).getAttribute('href'), 'https://antigravity.google/docs/install/');
   await agEntry.getByRole('button', { name: '接入 Gemini API' }).click();
   assert.equal(await page.locator('#account-protocol').inputValue(), 'gemini');
@@ -849,6 +851,7 @@ try {
   assert.ok(!(await page.content()).includes('synthetic-gemini-key'));
   await channels.getByRole('button', { name: /^Grok Build/ }).click();
   const grokEntry = page.locator('[aria-label="Grok Build 接入"]');
+  assert.doesNotMatch(await grokEntry.textContent(), /Grok Build/);
   assert.equal(await grokEntry.getByRole('link', { name: 'Grok Build 官网' }).getAttribute('href'), 'https://x.ai/build');
   await grokEntry.getByRole('button', { name: '接入 xAI API' }).click();
   assert.equal(await page.locator('#account-protocol').inputValue(), 'openai');

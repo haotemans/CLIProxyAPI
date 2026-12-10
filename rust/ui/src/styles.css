@@ -3703,25 +3703,16 @@
 
 @layer routedeck {
   .provider-entry {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
-    padding: 0.64rem 0.76rem; margin-block: 0 0.64rem; gap: 0.62rem;
-    background: #fff; border: 1px solid #dce1eb; border-radius: 0.78rem;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem;
+    margin-block: 0 0.65rem;
   }
-  .provider-entry > .channel-mark { inline-size: 2.45rem; block-size: 2.45rem; border-radius: 0.64rem; }
-  .provider-entry > .channel-mark svg { inline-size: 1.58rem; block-size: 1.58rem; }
-  .provider-entry strong { font-size: 0.88rem; }
-  .provider-entry strong small { margin-inline-start: 0.3rem; color: #545d70; font-size: 0.67rem; font-weight: 600; }
-  .provider-entry p, .provider-entry .channel-inventory-note {
-    margin: 0.12rem 0 0; padding: 0; border: 0; background: transparent;
+  .provider-entry .channel-inventory-note {
+    flex: 1 1 12rem; min-inline-size: 0; margin: 0;
     color: #545d70; font-size: 0.73rem; line-height: 1.45;
   }
   .provider-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.28rem; }
   .provider-actions a { padding: 0.35rem; font-size: 0.74rem; color: #2e48b9; text-decoration: underline; }
   .provider-actions button { min-block-size: 2.35rem; font-size: 0.76rem; }
-  @container account-deck (width < 36rem) {
-    .provider-entry { grid-template-columns: auto minmax(0, 1fr); }
-    .provider-actions { grid-column: 2; }
-  }
 }
 
 @layer routedeck {
@@ -3874,18 +3865,5 @@
 }
 
 @layer routedeck {
-  .board-account-count {
-    display: flex;
-    gap: 0.32rem;
-    align-items: baseline;
-    margin: 0;
-    padding-inline: 0.16rem;
-    color: #515c74;
-    font-size: 0.81rem;
-  }
-  .board-account-count strong {
-    color: #252d42;
-    font-size: 1.05rem;
-    font-variant-numeric: tabular-nums;
-  }
+  .page-heading.page-controls { justify-content: flex-end; margin-block-end: 0.68rem; }
 }
