@@ -13,6 +13,8 @@ import {
   Copy,
   KeyRound,
   LayoutGrid,
+  PanelsTopLeft,
+  LockKeyhole,
   LogOut,
   Plus,
   RefreshCw,
@@ -38,8 +40,10 @@ import { AccountDialog, APIKeyChannelDialog, DeleteDialog, ImportDialog } from "
 import { OAuthDialog } from "./OAuthDialog";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { TwoFactor } from "./TwoFactor";
+import { quotaWindows } from "./AccountSnapshot";
 import type { InlineAccount, OverviewSelection } from "./TwoFactor";
 
+type Density = "compact" | "large";
 type View = "accounts" | "usage" | "proxy" | "twofactor";
 const accountChannel = (account: Account): Channel =>
   isOAuth(account) ? "codex" : (account.display_channel ?? account.protocol);
@@ -202,6 +206,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   const [inventoryUnavailable, setInventoryUnavailable] = useState(false);
   const [state, setState] = useState("");
   const [kind, setKind] = useState("");
+  const [density, setDensity] = useState<Density>("compact");
   const [editingChannel, setEditingChannel] = useState<Account>();
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState("");
@@ -436,6 +441,14 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                         onChange={(event) => setQuery(event.target.value)}
                       />
                     </div>
+                    <div className="card-density" role="group" aria-label="账号卡片大小">
+                      <button type="button" aria-pressed={density === "compact"} onClick={() => setDensity("compact")}>
+                        <LayoutGrid size={16} aria-hidden="true" />小卡
+                      </button>
+                      <button type="button" aria-pressed={density === "large"} onClick={() => setDensity("large")}>
+                        <PanelsTopLeft size={16} aria-hidden="true" />大卡
+                      </button>
+                    </div>
                     <div className="filter-field">
                       <label htmlFor="state-filter">状态</label>
                       <select
@@ -464,15 +477,15 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                   {inventoryNote && (channel === "antigravity" || inventory?.configured || inventoryUnavailable) && (
                     <p className="channel-inventory-note">{inventoryNote}</p>
                   )}
-                  <div id="accounts-body" className="account-tiles" data-channel={channel}>
+                  <div id="accounts-body" className="account-tiles" data-channel={channel} data-density={density}>
                     {activeGroups.flatMap(group => [
                       ...group.native.map(account => (
-                        <AccountCard key={account.id} account={account} bucket={tokenRows.get(account.id)}
+                        <AccountCard key={account.id} account={account} bucket={tokenRows.get(account.id)} density={density}
                           api={api} refresh={refresh} notify={setNotice} authorize={openOAuth}
                           editChannel={setEditingChannel} remove={setDeleting} selectOverview={selectOverview} />
                       )),
                       ...group.readOnly.map((account, index) => (
-                        <LegacyAccountCard key={`legacy:${group.id}:${account.name}:${index}`} account={account} selectOverview={selectOverview} />
+                        <LegacyAccountCard key={`legacy:${group.id}:${account.name}:${index}`} account={account} selectOverview={selectOverview} density={density} />
                       )),
                     ])}
                   </div>
@@ -582,35 +595,59 @@ function TileDetails({ name, info, children, onClose }: { name: string; info: st
   </dialog>;
 }
 
-function TileFace({ name, channel, kind, enabled, open, readOnly, quota, bucket }: {
+function TileFace({ name, channel, kind, enabled, open, readOnly, quota, bucket, density, email, plan }: {
   name: string; channel: Channel; kind: AccountKind; enabled: boolean; open: () => void;
-  readOnly?: boolean; quota?: number; bucket?: Bucket;
+  readOnly?: boolean; quota?: Account["quota"]; bucket?: Bucket; density: Density; email?: string; plan?: string;
 }) {
+  const windows = quotaWindows(quota);
+  const primary = windows.find(window => window.index === 0);
+  const remaining = primary == null ? undefined : Math.round(primary.left);
+  const statusText = !enabled ? "已停用" : kind === "oauth" && !readOnly ? "仅管理" : "已启用";
+  const kindText = readOnly ? "只读" : accountKindNames[kind];
   const knownTokens = bucket?.total_tokens == null ? undefined
     : `${bucket.unmetered_requests ? "≥" : ""}${num(bucket.total_tokens)}`;
   const tokenCaption = readOnly ? "不提供用量" : bucket?.requests && !knownTokens ? "未计量" : "今日 Token";
-  const description = `${enabled ? "已启用" : "已停用"}，${channelNames[channel]}，${readOnly ? "只读" : accountKindNames[kind]}，${quota == null ? "额度未知" : `主要窗口剩余 ${quota}%`}，${knownTokens ? `今日 Token ${knownTokens}` : "无已知用量"}`;
+  const quotaText = density === "large" && windows.length ? windows.map(window => `${window.label}剩余 ${Math.round(window.left)}%`).join("，")
+    : remaining == null ? "额度未知" : `主要窗口剩余 ${remaining}%`;
+  const description = `${statusText}，${channelNames[channel]}，${kindText}，${quotaText}，${knownTokens ? `今日 Token ${knownTokens}` : "无已知用量"}${density === "large" && bucket ? `，${bucket.requests} 次请求` : ""}`;
   return <button type="button" className="account-tile" data-tone={channel} onClick={open} aria-haspopup="dialog"
     aria-label={`打开账号详情：${name}`} aria-description={description}>
     <span className="tile-top">
       <ChannelMark id={channel} />
-      <span className={`tile-state ${enabled ? "" : "off"}`} aria-label={enabled ? "已启用" : "已停用"}><i /></span>
+      <span className={`tile-state ${enabled ? "" : "off"}`} aria-hidden="true"><i />{density === "large" && statusText}</span>
     </span>
     <span className="tile-identity">
       <strong title={name}>{name}</strong>
-      <span>{channelNames[channel]} <b>·</b> {readOnly ? "只读" : accountKindNames[kind]}</span>
+      <span>{channelNames[channel]} <b>·</b> {kindText}{density === "large" && plan && <> <b>·</b> {plan}</>}</span>
+      {density === "large" && email && email !== name && <span className="tile-email">{email}</span>}
     </span>
-    <span className="tile-data">
+    {density === "large" ? <>
+      <span className="rich-tile-data">
+        <span className="rich-metric">
+          <span className="rich-label"><Activity size={15} aria-hidden="true" /> 今日 Token <span>UTC</span></span>
+          <strong>{knownTokens ?? (readOnly ? "不提供" : bucket?.requests ? "未计量" : "暂无记录")}</strong>
+          {bucket && <small>{num(bucket.requests)} 次请求{bucket.unmetered_requests ? ` · ${num(bucket.unmetered_requests)} 次未计量` : ""}</small>}
+        </span>
+        <span className="rich-metric">
+          <span className="rich-label"><Zap size={15} aria-hidden="true" /> 剩余额度</span>
+          {windows.length ? windows.map(window => <span className="tile-quota" key={window.index}>
+            <span>{window.label}<strong>{Math.round(window.left)}%</strong></span>
+            <progress value={window.left} max={100} aria-label={`${window.label}剩余额度`} />
+          </span>) : <small>{readOnly ? "旧账号目录不提供" : "暂无额度数据"}</small>}
+        </span>
+      </span>
+      <span className="rich-footer"><LockKeyhole size={15} aria-hidden="true" />密钥与 2FA <ArrowUpRight size={15} aria-hidden="true" /></span>
+    </> : <span className="tile-data">
       <span className="tile-quota">
-        <span>剩余额度 <strong>{quota == null ? "—" : `${quota}%`}</strong></span>
-        {quota == null ? <i className="tile-track" aria-hidden="true" /> : <progress value={quota} max={100} aria-label="主要窗口剩余额度" />}
+        <span>剩余额度 <strong>{remaining == null ? "—" : `${remaining}%`}</strong></span>
+        {remaining == null ? <i className="tile-track" aria-hidden="true" /> : <progress value={primary?.left} max={100} aria-label="主要窗口剩余额度" />}
       </span>
       <span className="tile-token"><span>{tokenCaption}</span><strong>{knownTokens ?? "—"}</strong><ArrowUpRight className="tile-arrow" size={15} aria-hidden="true" /></span>
-    </span>
+    </span>}
   </button>;
 }
 
-function LegacyAccountCard({ account, selectOverview }: { account: LegacyAccount; selectOverview: SelectOverview }) {
+function LegacyAccountCard({ account, selectOverview, density }: { account: LegacyAccount; selectOverview: SelectOverview; density: Density }) {
   const label = account.email ?? account.name;
   const [open, setOpen] = useState(false);
   const kind = legacyKind(account);
@@ -620,7 +657,7 @@ function LegacyAccountCard({ account, selectOverview }: { account: LegacyAccount
   }, selectOverview);
   return (
     <article className="tile-card inherited-account" aria-label={label} data-kind={kind}>
-      <TileFace name={label} channel={account.provider} kind={kind} enabled={account.enabled} readOnly open={() => setOpen(true)} />
+      <TileFace name={label} channel={account.provider} kind={kind} enabled={account.enabled} density={density} readOnly open={() => setOpen(true)} />
       {open && <TileDetails name={label} info="旧 CLIProxyAPI · 只读" onClose={() => setOpen(false)}><div ref={slot} /></TileDetails>}
     </article>
   );
@@ -629,6 +666,7 @@ function LegacyAccountCard({ account, selectOverview }: { account: LegacyAccount
 function AccountCard({
   account,
   bucket,
+  density,
   api,
   refresh,
   notify,
@@ -639,6 +677,7 @@ function AccountCard({
 }: {
   account: Account;
   bucket?: Bucket;
+  density: Density;
   api: Api;
   refresh: () => Promise<void>;
   notify: (value: string) => void;
@@ -652,8 +691,6 @@ function AccountCard({
   const [actionError, setActionError] = useState("");
   const oauth = isOAuth(account);
   const slot = useOverview({ id: account.id }, selectOverview);
-  const used = account.quota?.rate_limit?.primary_window?.used_percent;
-  const quota = typeof used === "number" && Number.isFinite(used) ? Math.round(Math.max(0, Math.min(100, 100 - used))) : undefined;
   async function run(path: string, method = "POST", body = "{}") {
     setBusy(true);
     setActionError("");
@@ -671,7 +708,7 @@ function AccountCard({
   return (
     <article className="tile-card" aria-label={account.name} data-kind={accountKind(account)}>
       <TileFace name={account.name} channel={accountChannel(account)} kind={accountKind(account)} enabled={account.enabled}
-        quota={quota} bucket={bucket} open={() => { setActionError(""); setOpen(true); }} />
+        density={density} quota={account.quota} bucket={bucket} email={account.codex?.email} plan={account.codex?.plan_type} open={() => { setActionError(""); setOpen(true); }} />
       {open && <TileDetails name={account.name} info={account.codex?.email ?? channelNames[accountChannel(account)]} onClose={() => setOpen(false)}>
         <div className="account-expanded">
           <div ref={slot} />

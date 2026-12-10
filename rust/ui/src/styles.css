@@ -3148,3 +3148,105 @@
     .account-tile:hover:not(:disabled) { border-color: Highlight; }
   }
 }
+
+@layer routedeck {
+  .tile-deck .channel-content > .filters { grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; }
+  .card-density {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.16rem;
+    border: 1px solid #dad7e6;
+    border-radius: 0.68rem;
+    background: #eeedf5;
+  }
+  .card-density button {
+    background: transparent;
+    border: 1px solid transparent;
+    color: #515367;
+    min-block-size: 2.35rem;
+    padding: 0.29rem 0.52rem;
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
+  .card-density button:hover:not(:disabled) { background: #f9f8fc; }
+  .card-density button[aria-pressed="true"] {
+    background: #fff;
+    border-color: #d4cee9;
+    color: #493186;
+  }
+  @media (pointer: coarse) { .card-density button { min-block-size: 2.75rem; } }
+  @container account-deck (width < 33rem) {
+    .tile-deck .channel-content > .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tile-deck .channel-content > .filters .search-field { grid-column: auto; }
+    .card-density { justify-self: end; }
+    .card-density button { gap: 0.24rem; padding-inline: 0.36rem; }
+    .card-density svg { inline-size: 0.8rem; }
+  }
+  @container account-deck (width < 18rem) {
+    .card-density svg { display: none; }
+  }
+
+  .account-tiles[data-density="large"] {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+    gap: 0.8rem;
+  }
+  .account-tiles[data-density="large"] .account-tile {
+    aspect-ratio: auto;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+    block-size: 100%;
+    min-block-size: 13rem;
+    gap: 0.62rem;
+    padding: 0.8rem;
+  }
+  .account-tiles[data-density="large"] .tile-top .channel-mark {
+    inline-size: 2.1rem;
+    block-size: 2.1rem;
+  }
+  .account-tiles[data-density="large"] .tile-state {
+    padding: 0.15rem 0.42rem;
+    gap: 0.28rem;
+    border-radius: 999px;
+    font-size: 0.69rem;
+  }
+  .account-tiles[data-density="large"] .tile-identity strong {
+    font-size: 1rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .account-tiles[data-density="large"] .tile-identity > span {
+    font-size: 0.74rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .account-tiles[data-density="large"] .tile-email { color: #52556b; }
+  .rich-tile-data {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.36rem;
+  }
+  .rich-metric {
+    display: grid;
+    gap: 0.22rem;
+    align-content: start;
+    min-inline-size: 0;
+    padding: 0.42rem;
+    border-radius: 0.54rem;
+    background: #f7f6fb;
+    overflow-wrap: anywhere;
+    font-size: 0.74rem;
+  }
+  .rich-label, .rich-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 0.27rem; }
+  .rich-label { font-size: 0.71rem; color: #54586d; }
+  .rich-label svg, .rich-footer svg { color: var(--mark-ink, var(--accent)); }
+  .rich-label span { font-size: 0.63rem; }
+  .rich-metric > strong { font-size: 0.94rem; font-variant-numeric: tabular-nums; }
+  .rich-metric small { font-size: 0.67rem; }
+  .rich-footer { padding-block-start: 0.24rem; border-block-start: 1px solid #efedf4; font-size: 0.71rem; color: #55586d; }
+  .rich-footer svg:last-child { margin-inline-start: auto; }
+  @media (forced-colors: active) {
+    .card-density button[aria-pressed="true"] { border-color: Highlight; text-decoration: underline; }
+  }
+}

@@ -21,6 +21,13 @@ function sizeOfWindow(window: QuotaWindow, index: number) {
   return index === 0 ? "主窗口" : "次窗口";
 }
 
+export function quotaWindows(quota: Account["quota"]) {
+  return [quota?.rate_limit?.primary_window, quota?.rate_limit?.secondary_window].map((window, index) => {
+    if (!window || typeof window.used_percent !== "number" || !Number.isFinite(window.used_percent)) return null;
+    return { label: sizeOfWindow(window, index), left: Math.max(0, Math.min(100, 100 - window.used_percent)), index };
+  }).filter(item => item !== null);
+}
+
 export function AccountSnapshot({ api, account: linked, inventoryOnly, credential, otp, secret }: Props) {
   const boundId = linked?.id;
   const [refresh, setRefresh] = useState(0);
@@ -41,10 +48,7 @@ export function AccountSnapshot({ api, account: linked, inventoryOnly, credentia
   }, [api, boundId, refresh]);
 
   const quota = linked?.quota;
-  const known = [quota?.rate_limit?.primary_window, quota?.rate_limit?.secondary_window].map((window, index) => {
-    if (!window || typeof window.used_percent !== "number" || !Number.isFinite(window.used_percent)) return null;
-    return { label: sizeOfWindow(window, index), left: Math.max(0, Math.min(100, 100 - window.used_percent)), index };
-  }).filter(item => item !== null);
+  const known = quotaWindows(quota);
   const totals = local?.totals;
   const tokens = !boundId ? "无用量数据" : !local ? "读取中" : local.failed ? "读取失败"
     : totals != null && totals.total_tokens != null ? `${totals.unmetered_requests ? "≥ " : ""}${formatNumber(totals.total_tokens)}`

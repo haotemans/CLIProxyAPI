@@ -539,7 +539,38 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot('square-account-board-mobile');
   await page.setViewportSize({ width: 1440, height: 1000 });
+  const sizeToggle = page.getByRole('group', { name: '账号卡片大小' });
+  const largeToggle = sizeToggle.getByRole('button', { name: '大卡' });
+  const smallToggle = sizeToggle.getByRole('button', { name: '小卡' });
+  const dataCallsBeforeToggle = calls.length;
+  assert.equal(await smallToggle.getAttribute('aria-pressed'), 'true');
+  await largeToggle.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await largeToggle.getAttribute('aria-pressed'), 'true');
+  assert.equal(await smallToggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.locator('#accounts-body').getAttribute('data-density'), 'large');
+  assert.match(await existingSummary.textContent(), /test@example.com/);
+  assert.match(await existingSummary.textContent(), /5 小时62%/);
+  assert.match(await existingSummary.textContent(), /7 天38%/);
+  assert.match(await existingSummary.textContent(), /4 次请求 · 1 次未计量/);
+  assert.equal(await page.locator('#accounts-body output').count(), 0);
+  assert.ok(!(await page.locator('#accounts-body').textContent()).includes('sample-not-a-real-password'));
+  assert.equal(calls.length, dataCallsBeforeToggle);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await screenshot('large-account-board');
+  for (const width of [320, 390, 720]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    if (width === 390) await screenshot('large-account-board-mobile');
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await channels.getByRole('button', { name: /^Codex/ }).click();
+  assert.equal(await largeToggle.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#accounts-body article').count(), 2);
+  await smallToggle.click();
+  assert.equal(await page.locator('#accounts-body').getAttribute('data-density'), 'compact');
+  assert.equal(await existingSummary.locator('.rich-metric').count(), 0);
+  assert.equal(await page.locator('#accounts-body article').count(), 2);
   await existingSummary.focus();
   await page.keyboard.press('Enter');
   const card = existing.getByRole('group', { name: '账号概览' });

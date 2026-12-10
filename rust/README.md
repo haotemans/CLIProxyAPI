@@ -110,7 +110,9 @@ Existing vault files open without conversion.
 
 In **账户管理**, choose a channel in the horizontal strip. Accounts appear
 as square tiles with their metadata, primary quota and metered token totals.
-Open a tile for its compact detail dialog:
+Choose **大卡** to show email (if available), request counts and quota windows
+on the board, or **小卡** for the compact grid. Neither mode reveals secrets
+or codes automatically. Open a tile for its detail dialog:
 a masked local secret, an on-demand authenticator code, remaining quota
 windows, and today's metered tokens (UTC). Open or unlock the local vault
 there to attach an existing vault account or add a new secret or factor.
