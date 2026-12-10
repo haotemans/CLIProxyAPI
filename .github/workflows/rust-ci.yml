@@ -130,6 +130,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Validate Windows launcher scripts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($file in Get-ChildItem rust/ui/launchers/*.ps1) {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$parseErrors) | Out-Null
+            if ($parseErrors.Count -ne 0) { throw ($parseErrors -join [Environment]::NewLine) }
+            Write-Host "Validated $($file.Name)"
+          }
       - name: Build desktop executable
         run: cargo build --locked --release -p cpa-desktop
       - uses: actions/upload-artifact@v4
@@ -140,6 +151,7 @@ jobs:
             target/release/cpa-desktop.exe
             rust/config.example.toml
             rust/README.md
+            rust/ui/launchers/*.ps1
           if-no-files-found: error
 
   ui:

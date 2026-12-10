@@ -36,6 +36,7 @@ import {
 } from "./types";
 import { AccountDialog, APIKeyChannelDialog, DeleteDialog, ImportDialog } from "./Dialogs";
 import { OAuthDialog } from "./OAuthDialog";
+import { LaunchDialog, type ClientLauncher } from "./LaunchDialog";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { TwoFactor } from "./TwoFactor";
 import { quotaWindows } from "./AccountSnapshot";
@@ -229,6 +230,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   const [dialog, setDialog] = useState<"add" | "gemini-api" | "xai-api" | "import" | "oauth" | null>(null);
   const apiPreset = dialog === "gemini-api" ? "gemini" : dialog === "xai-api" ? "xai" : undefined;
   const [target, setTarget] = useState<Account>();
+  const [launcher, setLauncher] = useState<ClientLauncher>();
   const [deleting, setDeleting] = useState<Account>();
   const [revision, setRevision] = useState(0);
   const request = useRef(0);
@@ -489,6 +491,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                       <ChannelMark id="codex" />
                       <div><strong>Codex 订阅账号</strong><p>登录或导入后可查额度，不进入 API 中转。</p></div>
                       <div className="provider-actions">
+                        <button type="button" className="secondary" onClick={() => setLauncher("codex")}><Server size={15} aria-hidden="true" />独立启动</button>
                         <button type="button" className="secondary" onClick={() => openOAuth()}><Plus size={15} aria-hidden="true" />登录 Codex</button>
                         <button type="button" className="ghost" onClick={() => setDialog("import")}><ArrowDownToLine size={15} aria-hidden="true" />导入账号</button>
                       </div>
@@ -501,6 +504,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                         <p className="channel-inventory-note">{inventoryNote || (groups.find(group => group.id === "antigravity")?.readOnly.length ? "可查看旧账号；订阅额度与登录请在官方客户端查看。" : "当前筛选下未显示旧账号。Google 登录请使用官方客户端。")}</p>
                       </div>
                       <div className="provider-actions">
+                        <button type="button" className="secondary" onClick={() => setLauncher("antigravity")}><Server size={15} aria-hidden="true" />启动 CLI</button>
                         <a href="https://antigravity.google/docs/install/" target="_blank" rel="noreferrer">官方登录说明</a>
                         <button type="button" className="secondary" onClick={() => setDialog("gemini-api")}><KeyRound size={15} aria-hidden="true" />接入 Gemini API</button>
                       </div>
@@ -584,6 +588,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
           } : onSaved}
         />
       )}
+      {launcher && <LaunchDialog client={launcher} close={() => setLauncher(undefined)} />}
       {editingChannel && (
         <APIKeyChannelDialog api={api} account={editingChannel} close={() => setEditingChannel(undefined)} saved={onSaved} />
       )}

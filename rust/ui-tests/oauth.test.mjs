@@ -153,6 +153,26 @@ try {
   assert.equal(await page.locator('#accounts-body article').count(), 1);
   await channels.getByRole('button', { name: /^Codex/ }).click();
   const codexEntry = page.locator('[aria-label="Codex 接入"]');
+  await codexEntry.getByRole('button', { name: '独立启动' }).click();
+  const launcher = page.locator('#client-launch-dialog');
+  await launcher.getByRole('button', { name: 'API Key', exact: true }).click();
+  await launcher.locator('#launch-profile').fill('invalid name');
+  assert.equal(await launcher.getByRole('button', { name: '下载启动脚本' }).isDisabled(), true);
+  await launcher.locator('#launch-profile').fill('work-2');
+  assert.match(await launcher.locator('#launch-command').inputValue(), /Codex-api-key\.ps1 -ProfileName work-2/);
+  const codexDownload = page.waitForEvent('download');
+  await launcher.getByRole('button', { name: '下载启动脚本' }).click();
+  const codexScript = await codexDownload;
+  assert.equal(codexScript.suggestedFilename(), 'RouteDeck-Codex-api-key.ps1');
+  const codexSource = await readFile(await codexScript.path(), 'utf8');
+  assert.match(codexSource, /Mode = 'api-key'/);
+  assert.match(codexSource, /CODEX_HOME/);
+  assert.match(codexSource, /--with-api-key/);
+  assert.doesNotMatch(codexSource, /ExecutionPolicy|work-2/);
+  await screenshot('codex-launch');
+  await page.keyboard.press('Escape');
+  await launcher.waitFor({ state: 'hidden' });
+
   assert.equal(await codexEntry.getByRole('button', { name: '登录 Codex', exact: true }).isVisible(), true);
   await codexEntry.getByRole('button', { name: '导入账号', exact: true }).click();
   await page.locator('#import-file').waitFor();
@@ -164,6 +184,21 @@ try {
   assert.equal(await antigravity.getAttribute('aria-pressed'), 'true');
   await page.locator('.channel-inventory-note').filter({ hasText: '尚未连接' }).waitFor();
   const agEntry = page.locator('[aria-label="Antigravity 接入"]');
+  await agEntry.getByRole('button', { name: '启动 CLI' }).click();
+  assert.match(await launcher.textContent(), /不支持隔离多开/);
+  await launcher.getByRole('button', { name: 'API Key', exact: true }).click();
+  assert.match(await launcher.textContent(), /modelProvider/);
+  const agDownload = page.waitForEvent('download');
+  await launcher.getByRole('button', { name: '下载启动脚本' }).click();
+  const agScript = await agDownload;
+  assert.equal(agScript.suggestedFilename(), 'RouteDeck-Antigravity-api-key.ps1');
+  const agSource = await readFile(await agScript.path(), 'utf8');
+  assert.match(agSource, /Mode = 'api-key'/);
+  assert.match(agSource, /Read-Host.*AsSecureString/);
+  assert.doesNotMatch(agSource, /Set-Content|ExecutionPolicy/);
+  await page.keyboard.press('Escape');
+  await launcher.waitFor({ state: 'hidden' });
+
   assert.match(await agEntry.textContent(), /旧账号只读/);
   assert.equal(await agEntry.getByRole('link', { name: '官方登录说明' }).getAttribute('href'), 'https://antigravity.google/docs/install/');
   await agEntry.getByRole('button', { name: '接入 Gemini API' }).click();

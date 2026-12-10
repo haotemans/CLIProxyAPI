@@ -73,6 +73,31 @@ team. RouteDeck can group multiple API keys, enable or disable them, and track
 locally observed token use; it does not sign in to the Grok Build subscription,
 switch the CLI session, or infer an xAI quota from local usage.
 
+## Windows client launchers
+
+The Codex channel offers a PowerShell launcher with separate **ChatGPT
+account** and **OpenAI API key** modes. Set a short profile name to launch
+another independent Codex CLI configuration. Its `CODEX_HOME` is under
+`%LOCALAPPDATA%/RouteDeck/Codex/<mode>/<profile>`; the launcher forces the
+official file credential backend for that process and does not read or write
+the normal Codex profile. Sign in through the official CLI. The launcher's
+API key prompt is hidden, and the key is sent directly to the official
+`codex login --with-api-key` stdin. The CLI itself stores authentication in
+that profile's local `auth.json`; treat it like a password.
+
+The Antigravity channel offers an official CLI launcher for **Google account**
+and **Gemini API key** modes. Google account mode uses the official client's
+shared sign-in, not an isolated or per-account session. API key mode checks
+that the official CLI has `modelProvider` set to `gemini`, then prompts for
+the key and passes it to the child process for that run only. The launcher
+does not alter Antigravity settings, read OAuth tokens, or reuse its
+subscription credentials for API routing.
+
+A browser or desktop click downloads a script; it does not execute programs
+on the machine. In PowerShell, run the displayed command from the trusted
+download folder with the official `codex` or `agy` installed on PATH. Respect
+local script execution policy; do not disable it for RouteDeck.
+
 ## Pool and single-account API outputs
 
 The existing endpoints select an enabled API-key account by protocol and model.

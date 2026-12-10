@@ -3783,3 +3783,12 @@
   }
   .output-choices button > svg { box-sizing: border-box; padding: 0.35rem; }
 }
+
+@layer routedeck {
+  .launcher-content { display: grid; gap: 0.64rem; }
+  .launcher-content > p { margin: 0; }
+  .launcher-content .output-choices button { min-block-size: 3.55rem; }
+  .launcher-content .output-choices button strong { font-size: 0.83rem; }
+  .launcher-content :is(#launch-command, #launch-profile) { min-inline-size: 0; inline-size: 100%; box-sizing: border-box; }
+  .launcher-content > button { justify-self: start; }
+}
