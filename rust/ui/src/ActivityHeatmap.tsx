@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { RefreshCw } from "lucide-react";
+import { Grid3x3, RefreshCw } from "lucide-react";
 import type { Api, Summary } from "./types";
 import { formatNumber as num, message } from "./types";
 
@@ -217,7 +217,7 @@ export function ActivityHeatmap({
       >
         <div className="heatmap-heading">
           <h2 id="heatmap-title">
-            {board ? <>Token 活动 <small>全部账号</small></> : data ? <><strong id="heatmap-total">{num(data.total)}</strong>{data.total === null ? " Token" : data.unmetered ? " Token 已计量" : " Token 消耗"}</> : "Token 消耗"}
+            {board ? <><Grid3x3 size={15} aria-hidden="true" /> <span>Token 活动</span> <small>全部账号</small></> : data ? <><strong id="heatmap-total">{num(data.total)}</strong>{data.total === null ? " Token" : data.unmetered ? " Token 已计量" : " Token 消耗"}</> : "Token 消耗"}
           </h2>
           <div className="heatmap-range">
             <label className="visually-hidden" htmlFor="heatmap-range">热力图范围</label>

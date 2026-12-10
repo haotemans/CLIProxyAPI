@@ -558,6 +558,10 @@ try {
   assert.equal(await existingSummary.locator('progress[data-window="short"]').getAttribute('value'), '62');
   assert.equal(await existingSummary.locator('progress[data-window="week"]').getAttribute('value'), '38');
   assert.match(await existingSummary.getAttribute('aria-description'), /5 小时剩余 62%.*周额度剩余 38%/);
+  assert.equal(await existingSummary.locator('.tile-kind').textContent(), 'OAuth');
+  assert.equal(await existingSummary.locator('.quota-label svg').count(), 2);
+  assert.match(await existingSummary.getAttribute('aria-description'), /Codex/);
+
   assert.equal(await existingSummary.locator('.quota-bar progress').count(), 2);
   if ((await page.locator('#board-search').getAttribute('aria-expanded')) === 'true') await page.locator('#board-search').click();
   await page.evaluate(() => window.scrollTo(0, 0));

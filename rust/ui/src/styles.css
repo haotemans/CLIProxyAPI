@@ -3650,3 +3650,52 @@
     .account-top-activity .heatmap-figure, .account-top-activity .heatmap-figure[data-range="90"] { --heat-cell: 1.25rem; }
   }
 }
+
+@layer routedeck {
+  /* Logos identify the channel; short labels identify the connection and quota window. */
+  .light-app .account-split .tile-top { align-items: flex-start; }
+  .tile-meta { display: inline-flex; align-items: center; justify-content: flex-end; gap: 0.35rem; min-inline-size: 0; }
+  .tile-kind {
+    max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    border: 1px solid color-mix(in srgb, var(--mark-ink, #50617c) 15%, #fff);
+    border-radius: 0.35rem; padding: 0.14rem 0.3rem;
+    background: #ffffffac; color: #49526a; font-size: 0.64rem; font-weight: 650;
+  }
+  .light-app .account-split .tile-state { flex: none; }
+  .light-app .account-split .tile-identity strong {
+    color: #202438; font-size: 0.97rem; font-weight: 760; line-height: 1.22;
+  }
+  .light-app .account-split .tile-identity { min-inline-size: 0; }
+  .light-app .account-split [data-density="large"] .tile-meta {
+    grid-area: auto; position: static; flex-wrap: wrap; gap: 0.2rem;
+    max-inline-size: 100%; justify-content: flex-start;
+  }
+  .light-app .account-split [data-density="large"] .tile-top { display: grid; gap: 0.22rem; }
+  .light-app .account-split [data-density="large"] .tile-state { position: static; outline: none; scale: 1; }
+  .light-app .account-split [data-density="large"] .tile-kind { padding-inline: 0.2rem; font-size: 0.58rem; }
+  .quota-label { display: inline-flex; align-items: center; gap: 0.25rem; }
+  .quota-label svg { color: var(--mark-ink, #50617c); flex: none; }
+  .light-app .account-split .quota-bar { gap: 0.16rem; }
+  .light-app .account-split .quota-bar strong { font-size: 0.72rem; line-height: 1.16; }
+  .light-app .account-split .magnet-footer { font-variant-numeric: tabular-nums; }
+  .light-app .account-split .magnet-footer strong { font-size: 0.79rem; }
+  .inspector-body .quota-bar strong { font-size: 0.79rem; }
+  #inspector-token { display: flex; align-items: baseline; gap: 0.32rem; }
+  #inspector-token strong { font-size: 1.66rem; letter-spacing: -0.025em; }
+  .account-top-activity .heatmap-heading h2 {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.38rem;
+  }
+  .account-top-activity .heatmap-heading h2 svg { color: #364db9; flex: none; }
+  .account-top-activity .heatmap-heading h2 small { margin-inline-start: 0.05rem; }
+  @container account-tile (width < 10rem) {
+    .light-app .account-split [data-density="compact"] .tile-identity strong { font-size: 0.85rem; }
+  }
+  @container account-tile (width < 8.5rem) {
+    .tile-meta { gap: 0.15rem; }
+    .tile-kind { font-size: 0.56rem; padding-inline: 0.18rem; }
+    .quota-label svg { inline-size: 0.66rem; block-size: 0.66rem; }
+  }
+  @media (max-width: 38rem) {
+    .account-top-activity .heatmap-heading h2 small { flex-basis: 100%; }
+  }
+}

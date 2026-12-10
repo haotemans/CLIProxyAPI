@@ -5,6 +5,8 @@ import {
   ArrowDownToLine,
   ArrowRight,
   Check,
+  CalendarDays,
+  Clock3,
   X,
   Fingerprint,
   Copy,
@@ -600,7 +602,10 @@ function accountWindows(quota?: Account["quota"]) {
 
 function AccountMeters({ quota }: { quota?: Account["quota"] }) {
   return accountWindows(quota).map(window => <span className="quota-bar" key={window.index}>
-    <span><span>{window.label}</span><strong>{Math.round(window.left)}%</strong></span>
+    <span><span className="quota-label">
+      {window.seconds === 604800 ? <CalendarDays size={13} aria-hidden="true" /> : <Clock3 size={13} aria-hidden="true" />}
+      {window.label}
+    </span><strong>{Math.round(window.left)}%</strong></span>
     <progress value={window.left} max={100} data-window={window.seconds === 604800 ? "week" : "short"}
       aria-label={`${window.label}剩余百分比`} />
   </span>);
@@ -632,7 +637,7 @@ function AccountInspector({ account, legacy, bucket, refNode, opener, onManage }
       </section>
       <section className="inspector-usage" aria-label="今日用量">
         <h4>今日用量 <small>UTC</small></h4>
-        <p id="inspector-token"><strong>{tokens}</strong> Token</p>
+        <p id="inspector-token"><strong title={tokens === "—" ? "无已知 Token 用量" : undefined}>{tokens}</strong> <span>Token</span></p>
         {bucket?.requests != null && <p>{num(bucket.requests)} 次请求{bucket.unmetered_requests ? ` · ${num(bucket.unmetered_requests)} 次未计量` : ""}</p>}
         {legacy && <p>旧账号不提供用量</p>}
       </section>
@@ -704,23 +709,24 @@ function TileFace({ name, channel, kind, enabled, onSelect, selected, readOnly, 
   const expanded = density === "large";
   const identity = <span className="tile-identity">
     <strong title={name}>{name}</strong>
-    <span className="tile-subtitle">{expanded && email && email !== name ? email : `${channelNames[channel]} · ${kindText}`}</span>
+    {expanded && <span className="tile-subtitle">{email && email !== name ? email : channelNames[channel]}</span>}
   </span>;
   return <button type="button" className="account-tile" data-tone={channel} onClick={onSelect}
     aria-controls="account-inspector" aria-pressed={selected} aria-label={`查看账号：${name}`} aria-description={description}>
     <span className="tile-top">
       <ChannelMark id={channel} />
-      <span className="tile-state" data-enabled={enabled} title={statusText} aria-hidden="true"><i /></span>
+      <span className="tile-meta">
+        <span className="tile-kind">{kindText}</span>
+        <span className="tile-state" data-enabled={enabled} title={statusText} aria-hidden="true"><i /></span>
+      </span>
     </span>
     {identity}
     <span className="magnet-meters" title={quotaText}><AccountMeters quota={quota} /></span>
-    {expanded ? <>
-      <span className="magnet-token" title={usageText}>
+    {expanded ? <span className="magnet-token" title={usageText}>
         <strong>{knownTokens ?? "—"}</strong><small>Token</small>
         {bucket && <small className="rich-usage" title={requestsText.replace(/^，/, "")}><Layers2 size={13} aria-hidden="true" />{num(bucket.requests)}</small>}
         {plan && <small className="tile-plan">{plan}</small>}
-      </span>
-    </> : <span className="magnet-footer" title={usageText}>
+      </span> : <span className="magnet-footer" title={usageText}>
       <span><Activity size={13} aria-hidden="true" /><strong>{knownTokens ?? "—"}</strong><small>Token</small></span>
     </span>}
   </button>;
