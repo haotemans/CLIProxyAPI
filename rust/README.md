@@ -57,6 +57,15 @@ provider's OAuth support, or add them to the Rust routing pool. Counts include
 enabled and disabled rows. Codex legacy files are excluded from this view;
 use the existing Codex import to manage those accounts in RouteDeck.
 
+For priority setup, use the **Codex** channel's direct sign-in and import actions.
+They support account and quota management, not subscription traffic forwarding
+or writing the Codex CLI's local credentials. The **Antigravity** channel labels
+legacy entries read-only, links to Google's official login documentation, and
+offers a separate **Gemini API** setup prefilled with the Gemini protocol,
+channel and endpoint. A Gemini API key does not use Antigravity subscription
+quota. RouteDeck does not sign in to Antigravity, read its official client's
+credential store, or refresh or proxy its OAuth tokens.
+
 ## Build in GitHub Actions
 
 The shared frontend uses React 19, TypeScript, and Vite with Lucide icons. React

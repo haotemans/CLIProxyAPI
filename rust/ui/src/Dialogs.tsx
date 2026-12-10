@@ -72,7 +72,7 @@ function ChannelSelect({ value = "" }: { value?: Channel | "" }) {
   );
 }
 
-export function AccountDialog({ api, close, saved, channel }: Props & { channel?: Channel }) {
+export function AccountDialog({ api, close, saved, channel, geminiSetup = false }: Props & { channel?: Channel; geminiSetup?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -111,12 +111,12 @@ export function AccountDialog({ api, close, saved, channel }: Props & { channel?
     <Modal
       id="account-dialog"
       titleId="dialog-title"
-      title="添加 API Key 账户"
+      title={geminiSetup ? "接入 Gemini API" : "添加 API Key 账户"}
       close={close}
       canClose={!busy}
     >
       <p className="muted dialog-description">
-        填写上游提供的 API Key，不要填写 OAuth 访问令牌。
+        {geminiSetup ? "使用 Gemini API Key 独立接入，不使用 Antigravity 订阅额度。" : "填写上游提供的 API Key，不要填写 OAuth 访问令牌。"}
       </p>
       <form
         id="account-form"
@@ -135,7 +135,7 @@ export function AccountDialog({ api, close, saved, channel }: Props & { channel?
         />
         <ChannelSelect value={channel} />
         <label htmlFor="account-protocol">API 协议</label>
-        <select id="account-protocol" name="protocol">
+        <select id="account-protocol" name="protocol" defaultValue={geminiSetup ? "gemini" : "openai"}>
           <option value="openai">OpenAI</option>
           <option value="anthropic">Anthropic</option>
           <option value="gemini">Gemini</option>
@@ -146,6 +146,7 @@ export function AccountDialog({ api, close, saved, channel }: Props & { channel?
           name="base_url"
           type="url"
           placeholder="https://api.openai.com/v1"
+          defaultValue={geminiSetup ? "https://generativelanguage.googleapis.com/v1beta" : undefined}
           required
           spellCheck={false}
         />

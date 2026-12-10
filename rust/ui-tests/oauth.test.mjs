@@ -151,11 +151,29 @@ try {
   const channels = page.getByRole('group', { name: '按渠道查看账号' });
   await channels.getByRole('button', { name: /Claude/ }).click();
   assert.equal(await page.locator('#accounts-body article').count(), 1);
+  await channels.getByRole('button', { name: /^Codex/ }).click();
+  const codexEntry = page.locator('[aria-label="Codex 接入"]');
+  assert.equal(await codexEntry.getByRole('button', { name: '登录 Codex', exact: true }).isVisible(), true);
+  await codexEntry.getByRole('button', { name: '导入账号', exact: true }).click();
+  await page.locator('#import-file').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#import-file').waitFor({ state: 'hidden' });
   const antigravity = channels.getByRole('button', { name: /^Antigravity/ });
   await antigravity.focus();
   await page.keyboard.press('Enter');
   assert.equal(await antigravity.getAttribute('aria-pressed'), 'true');
   await page.locator('.channel-inventory-note').filter({ hasText: '尚未连接' }).waitFor();
+  const agEntry = page.locator('[aria-label="Antigravity 接入"]');
+  assert.match(await agEntry.textContent(), /旧账号只读/);
+  assert.equal(await agEntry.getByRole('link', { name: '官方登录说明' }).getAttribute('href'), 'https://antigravity.google/docs/install/');
+  await agEntry.getByRole('button', { name: '接入 Gemini API' }).click();
+  assert.equal(await page.locator('#account-protocol').inputValue(), 'gemini');
+  assert.equal(await page.locator('#account-channel').inputValue(), 'gemini');
+  assert.equal(await page.locator('#account-base').inputValue(), 'https://generativelanguage.googleapis.com/v1beta');
+  await page.keyboard.press('Escape');
+  await page.locator('#account-dialog').waitFor({state: 'hidden'});
+  assert.equal(await antigravity.getAttribute('aria-pressed'), 'true');
+
   legacyInventory = { configured: true, skipped: 0, accounts: [
     { provider: 'antigravity', kind: 'oauth', name: 'ag-1', email: 'demo-one@example.test', enabled: true },
     { provider: 'antigravity', kind: 'oauth', name: 'ag-2', email: 'demo-two@example.test', enabled: false },
@@ -368,7 +386,8 @@ try {
   await page.getByRole('article', { name: 'Imported test account' }).waitFor({ state: 'hidden' });
   assert.equal(accounts.length, 3);
 
-  await openBoardAction('#login-codex');
+  await channels.getByRole('button', { name: /^Codex/ }).click();
+  await codexEntry.getByRole('button', { name: '登录 Codex', exact: true }).click();
   await screenshot('oauth-dialog');
   await page.locator('#oauth-name').fill('New browser subscription');
   await page.locator('#oauth-loopback').uncheck();
@@ -705,6 +724,20 @@ try {
   assert.ok(sent.every(body => body === null));
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
   page.off('request', watchApi);
+  await page.keyboard.press('Escape');
+  await page.locator('#account-tile-dialog').waitFor({state: 'hidden'});
+  await agEntry.getByRole('button', { name: '接入 Gemini API' }).click();
+  await page.locator('#account-name').fill('Gemini setup fixture');
+  await page.locator('#account-key').fill('synthetic-gemini-key');
+  await page.locator('#account-models').fill('gemini-test');
+  await page.locator('#account-form button[type=submit]').click();
+  await page.getByRole('article', {name: 'Gemini setup fixture', exact: true}).waitFor();
+  assert.equal(await channels.getByRole('button', { name: /^Gemini/ }).getAttribute('aria-pressed'), 'true');
+  const geminiRequest = calls.findLast(call => call.method === 'POST' && call.path === '/api/v1/accounts');
+  assert.equal(geminiRequest.body.protocol, 'gemini');
+  assert.equal(geminiRequest.body.display_channel, 'gemini');
+  assert.equal(geminiRequest.body.base_url, 'https://generativelanguage.googleapis.com/v1beta');
+  assert.ok(!(await page.content()).includes('synthetic-gemini-key'));
   assert.deepEqual(errors, []);
   assert.deepEqual(await page.evaluate(() => globalThis.cspViolations), []);
   console.log('2FA vault and OAuth UI passed: existing OAuth rows, login, manual callback, reauthorization target, cancellation, no unsolicited provider queries.');

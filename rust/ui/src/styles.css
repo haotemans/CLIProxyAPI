@@ -3699,3 +3699,26 @@
     .account-top-activity .heatmap-heading h2 small { flex-basis: 100%; }
   }
 }
+
+@layer routedeck {
+  .provider-entry {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+    padding: 0.64rem 0.76rem; margin-block: 0 0.64rem; gap: 0.62rem;
+    background: #fff; border: 1px solid #dce1eb; border-radius: 0.78rem;
+  }
+  .provider-entry > .channel-mark { inline-size: 2.45rem; block-size: 2.45rem; border-radius: 0.64rem; }
+  .provider-entry > .channel-mark svg { inline-size: 1.58rem; block-size: 1.58rem; }
+  .provider-entry strong { font-size: 0.88rem; }
+  .provider-entry strong small { margin-inline-start: 0.3rem; color: #545d70; font-size: 0.67rem; font-weight: 600; }
+  .provider-entry p, .provider-entry .channel-inventory-note {
+    margin: 0.12rem 0 0; padding: 0; border: 0; background: transparent;
+    color: #545d70; font-size: 0.73rem; line-height: 1.45;
+  }
+  .provider-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.28rem; }
+  .provider-actions a { padding: 0.35rem; font-size: 0.74rem; color: #2e48b9; text-decoration: underline; }
+  .provider-actions button { min-block-size: 2.35rem; font-size: 0.76rem; }
+  @container account-deck (width < 36rem) {
+    .provider-entry { grid-template-columns: auto minmax(0, 1fr); }
+    .provider-actions { grid-column: 2; }
+  }
+}

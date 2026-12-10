@@ -226,7 +226,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   const [editingChannel, setEditingChannel] = useState<Account>();
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState("");
-  const [dialog, setDialog] = useState<"add" | "import" | "oauth" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "gemini-api" | "import" | "oauth" | null>(null);
   const [target, setTarget] = useState<Account>();
   const [deleting, setDeleting] = useState<Account>();
   const [revision, setRevision] = useState(0);
@@ -511,7 +511,29 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                       <X size={14} aria-hidden="true" />清除筛选
                     </button>
                   )}
-                  {inventoryNote && (channel === "antigravity" || inventory?.configured || inventoryUnavailable) && (
+                  {channel === "codex" && (
+                    <div className="provider-entry" aria-label="Codex 接入">
+                      <ChannelMark id="codex" />
+                      <div><strong>Codex 订阅账号</strong><p>登录或导入后可查额度，不进入 API 中转。</p></div>
+                      <div className="provider-actions">
+                        <button type="button" className="secondary" onClick={() => openOAuth()}><Plus size={15} aria-hidden="true" />登录 Codex</button>
+                        <button type="button" className="ghost" onClick={() => setDialog("import")}><ArrowDownToLine size={15} aria-hidden="true" />导入账号</button>
+                      </div>
+                    </div>
+                  )}
+                  {channel === "antigravity" && (
+                    <div className="provider-entry" aria-label="Antigravity 接入">
+                      <ChannelMark id="antigravity" />
+                      <div><strong>Antigravity <small>旧账号只读</small></strong>
+                        <p className="channel-inventory-note">{inventoryNote || (groups.find(group => group.id === "antigravity")?.readOnly.length ? "可查看旧账号；订阅额度与登录请在官方客户端查看。" : "当前筛选下未显示旧账号。Google 登录请使用官方客户端。")}</p>
+                      </div>
+                      <div className="provider-actions">
+                        <a href="https://antigravity.google/docs/install/" target="_blank" rel="noreferrer">官方登录说明</a>
+                        <button type="button" className="secondary" onClick={() => setDialog("gemini-api")}><KeyRound size={15} aria-hidden="true" />接入 Gemini API</button>
+                      </div>
+                    </div>
+                  )}
+                  {inventoryNote && channel !== "antigravity" && (inventory?.configured || inventoryUnavailable) && (
                     <p className="channel-inventory-note">{inventoryNote}</p>
                   )}
                   <div className="account-split" data-has-selection={Boolean(selected)}>
@@ -559,12 +581,19 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
           </p>
         </div>
       </main>
-      {dialog === "add" && (
+      {(dialog === "add" || dialog === "gemini-api") && (
         <AccountDialog
           api={api}
-          channel={channel === "all" ? undefined : channel}
+          channel={dialog === "gemini-api" ? "gemini" : channel === "all" ? undefined : channel}
+          geminiSetup={dialog === "gemini-api"}
           close={() => setDialog(null)}
-          saved={onSaved}
+          saved={dialog === "gemini-api" ? async () => {
+            setChannel("gemini");
+            setQuery("");
+            setState("");
+            setKind("");
+            await onSaved();
+          } : onSaved}
         />
       )}
       {editingChannel && (
