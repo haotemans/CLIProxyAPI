@@ -148,7 +148,13 @@ async fn api_key_channel_changes_metadata_without_altering_routing_fields() {
     assert_eq!(changed.status(), StatusCode::OK);
     let cleared = decode(changed).await;
     assert!(cleared.get("display_channel").is_none());
-    for field in ["protocol", "base_url", "models", "enabled", "credential_kind"] {
+    for field in [
+        "protocol",
+        "base_url",
+        "models",
+        "enabled",
+        "credential_kind",
+    ] {
         assert_eq!(cleared[field], account[field]);
     }
     let key = state.accounts.secret(id.to_owned()).await.unwrap();

@@ -141,7 +141,11 @@ mod tests {
             r#"{"type":"antigravity","api_key":"example-api-test"}"#,
         )
         .unwrap();
-        fs::write(directory.path().join("ag-unknown.json"), r#"{"type":"antigravity"}"#).unwrap();
+        fs::write(
+            directory.path().join("ag-unknown.json"),
+            r#"{"type":"antigravity"}"#,
+        )
+        .unwrap();
         let (rows, skipped) = scan(directory.path()).unwrap();
         assert_eq!(rows.len(), 4);
         assert_eq!(skipped, 1);
@@ -150,7 +154,13 @@ mod tests {
         assert_eq!(rows.iter().filter(|row| row.kind == "api_key").count(), 1);
         assert_eq!(rows.iter().filter(|row| row.kind == "unknown").count(), 1);
         let payload = serde_json::to_string(&rows).unwrap();
-        for secret in ["not-public", "also-private", "example-api-test", "access_token", "refresh_token"] {
+        for secret in [
+            "not-public",
+            "also-private",
+            "example-api-test",
+            "access_token",
+            "refresh_token",
+        ] {
             assert!(!payload.contains(secret));
         }
     }
