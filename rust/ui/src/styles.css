@@ -3823,3 +3823,24 @@
     .route-status-tile + .route-status-tile { border-inline-start: 0; border-block-start: 1px solid #e5e9f1; }
   }
 }
+
+@layer routedeck {
+  .pool-setting {
+    display: flex;
+    align-items: start;
+    gap: 0.5rem;
+    padding: 0.55rem 0.68rem;
+    border: 1px solid #dce1eb;
+    border-radius: 0.65rem;
+    background: #f8f9ff;
+  }
+  .pool-setting input[type="checkbox"] {
+    accent-color: #465bb5;
+    inline-size: 1.1rem;
+    block-size: 1.1rem;
+    margin: 0.1rem 0 0;
+    flex: none;
+  }
+  .pool-setting small { display: block; margin-top: 0.12rem; color: #515c74; }
+  .inspector-pool-state { display: flex; align-items: center; gap: 0.35rem; color: #465680; font-size: 0.77rem; }
+}

@@ -68,6 +68,10 @@ fn enabled_api_key(account: &Account) -> bool {
     account.enabled && account.credential_kind == CredentialKind::ApiKey
 }
 
+fn pooled_api_key(account: &Account) -> bool {
+    enabled_api_key(account) && account.in_pool
+}
+
 async fn pinned_account(state: &AppState, pin: PinnedAccount) -> Result<Account, ApiError> {
     state
         .accounts
@@ -94,7 +98,7 @@ pub(crate) async fn models(
             .await
             .map_err(ApiError::internal)?
             .into_iter()
-            .filter(enabled_api_key)
+            .filter(pooled_api_key)
             .flat_map(|account| account.models)
             .collect()
     };
@@ -276,12 +280,12 @@ async fn forward(
             .await
             .map_err(ApiError::internal)?
             .into_iter()
-            .filter(|account| enabled_api_key(account) && supports(account))
+            .filter(|account| pooled_api_key(account) && supports(account))
             .collect();
         if candidates.is_empty() {
             return Err(ApiError(
                 StatusCode::NOT_FOUND,
-                "no enabled API-key account for this model and protocol",
+                "no enabled pool member for this model and protocol",
             ));
         }
         let index = state.sequence.fetch_add(1, Ordering::Relaxed) % candidates.len();

@@ -420,7 +420,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
               <div className="account-top-activity">
                 <ActivityHeatmap api={api} revision={revision} variant="board" onUsage={() => setView("usage")} />
               </div>
-              <ConnectionStatus api={api} revision={revision} launch={lastLaunch} accounts={accounts} routable={routable} />
+              <ConnectionStatus api={api} revision={revision} launch={lastLaunch} accounts={accounts} pooled={routable.filter(account => account.in_pool)} />
               <div className="channel-workspace">
                 <div className="channel-rail">
                   <div className="channel-strip" role="group" aria-label="按渠道查看账号">
@@ -666,6 +666,9 @@ function AccountInspector({ account, legacy, bucket, refNode, opener, onManage, 
         {bucket?.requests != null && <p>{num(bucket.requests)} 次请求{bucket.unmetered_requests ? ` · ${num(bucket.unmetered_requests)} 次未计量` : ""}</p>}
         {legacy && <p>旧账号不提供用量</p>}
       </section>
+      {account && !isOAuth(account) && <p className="inspector-pool-state">
+        <Layers2 size={15} aria-hidden="true" /> {account.in_pool ? "已加入中转合集" : "未加入中转合集"}
+      </p>}
       {onEndpoint && <button type="button" className="secondary inspector-output" onClick={onEndpoint}>
         <Server size={16} aria-hidden="true" /> 单账号 API
       </button>}
@@ -805,6 +808,12 @@ function AccountCard({
         <div className="account-expanded">
           <div ref={slot} />
           {account.note && <p className="account-note">{account.note}</p>}
+          {!oauth && <label className="pool-setting">
+            <input type="checkbox" checked={account.in_pool} disabled={busy}
+              aria-describedby="pool-setting-help"
+              onChange={event => void run(`${path}/pool`, "PATCH", JSON.stringify({ in_pool: event.target.checked }))} />
+            <span><strong>加入中转合集</strong><small id="pool-setting-help">不影响单账号 API；停用账号会关闭两个出口。</small></span>
+          </label>}
           <details className="account-secondary">
             <summary>接入详情</summary>
             <div className="card-body">
@@ -834,7 +843,7 @@ function AccountCard({
               ) : (
                 <>
                   <Server size={14} />
-                  {account.enabled ? "参与 API 中转" : "已从中转池停用"}
+                  {!account.enabled ? "已停用" : account.in_pool ? "合集与单账号 API" : "仅单账号 API"}
                 </>
               )}
             </div>
@@ -1130,7 +1139,8 @@ function ProxyView({
   const [poolProtocol, setPoolProtocol] = useState<Protocol>("openai");
   const protocol = selected?.protocol ?? poolProtocol;
   const root = selected ? `${origin}/by-account/${encodeURIComponent(selected.id)}` : origin;
-  const base = unavailable || !accounts.length ? "" : protocol === "openai" ? `${root}/v1` : root;
+  const poolCount = accounts.filter(account => account.in_pool).length;
+  const base = unavailable || !(selected || poolCount) ? "" : protocol === "openai" ? `${root}/v1` : root;
   const endpoint = {
     openai: "/v1/chat/completions",
     anthropic: "/v1/messages",
@@ -1157,13 +1167,13 @@ function ProxyView({
     <section id="proxy-view" className="personal-connect" aria-labelledby="connection-title">
       <div className="connection-intro">
         <div><h2 id="connection-title">连接你的客户端</h2><p>选用哪些账号，再复制 API 地址。</p></div>
-        <span className="connection-count">{num(accounts.length)} 个可用账号</span>
+        <span className="connection-count">{num(outputAccount ? accounts.length : poolCount)} {outputAccount ? "个可选账号" : "个合集账号"}</span>
       </div>
       {capabilities?.pinned_api && (
         <div className="output-choices" role="group" aria-label="选用账号">
           <button type="button" data-output="pool" aria-pressed={!outputAccount} onClick={() => selectOutput("")}>
             <Layers2 aria-hidden="true" />
-            <span><strong>全部账号</strong><small>自动选择可用账号</small></span>
+            <span><strong>中转合集</strong><small>只从已加入的账号里选择</small></span>
           </button>
           <button type="button" data-output="single" aria-pressed={Boolean(outputAccount)} disabled={!accounts.length}
             onClick={() => selectOutput(selected?.id ?? accounts.find(account => account.id === lastSingle.current)?.id ?? accounts[0]?.id ?? "")}>
@@ -1179,6 +1189,8 @@ function ProxyView({
             <button type="button" className="secondary" onClick={onAdd}><Plus size={16} aria-hidden="true" /> 添加 API Key</button>
           </div>
         )}
+        {!outputAccount && accounts.length > 0 && !poolCount &&
+          <p className="connection-warning" role="status">合集还没有账号。在账号管理勾选「加入中转合集」，或使用单账号 API。</p>}
         {capabilities?.pinned_api && Boolean(outputAccount) && (
           <label className="connection-account">使用账号
             <select id="proxy-output" value={outputAccount} onChange={event => selectOutput(event.target.value)}>
@@ -1212,7 +1224,7 @@ function ProxyView({
               </select>
             </label>
           )}
-          <p className="hint">全部账号会按模型和协议选择。单个账号不可用时不会回退到账号池。</p>
+          <p className="hint">中转合集会在已加入且启用的账号中按模型和协议选择。单个账号不可用时不会回退到账号池。</p>
           <label htmlFor="proxy-example">请求示例</label>
           <textarea id="proxy-example" readOnly rows={4}
             value={base ? `curl "${root}${endpoint}" -H "Authorization: Bearer $CPA_PROXY_KEY" -H "Content-Type: application/json" -d '${payload}'` : ""} />

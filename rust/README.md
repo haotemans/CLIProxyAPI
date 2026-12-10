@@ -100,7 +100,13 @@ local script execution policy; do not disable it for RouteDeck.
 
 ## Pool and single-account API outputs
 
-The existing endpoints select an enabled API-key account by protocol and model.
+The pool endpoints select an enabled, opted-in API-key account by protocol and
+model. The pool model catalog includes only enabled members. New API-key
+accounts start outside the pool. Existing saved accounts without a membership
+setting retain their previous behavior. Set membership with **加入中转合集** in
+account management or PATCH `/api/v1/accounts/{id}/pool` with
+`{"in_pool":true}` and the management token. Removing an account from the pool
+does not disable its dedicated API address.
 The **API 中转** page can copy this pool address or a single account's address.
 Examples on the same listener:
 

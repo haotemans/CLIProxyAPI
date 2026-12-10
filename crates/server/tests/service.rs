@@ -295,6 +295,11 @@ async fn native_streams_preserve_bytes_apply_payload_rules_last_and_record_usage
     let state = state().await;
     let input: NewAccount = serde_json::from_value(json!({"name":"Mock","protocol":"openai","display_channel":"xai","base_url":format!("http://{address}/v1"),"models":["test"],"api_key":"private-upstream-token","payload":{"remove":["/stream_options"],"set":{"/temperature":0}}})).unwrap();
     let account = state.accounts.create(input).await.unwrap();
+    state
+        .accounts
+        .set_pool_membership(account.id.clone(), true)
+        .await
+        .unwrap();
     let app = router(state.clone());
     let response = app
         .clone()
@@ -458,7 +463,14 @@ async fn single_account_outputs_are_authenticated_and_never_fall_back() {
     let upstream_task = tokio::spawn(async move {
         axum::serve(listener, upstream).await.unwrap();
     });
-    let state = state().await;
+    let db = Database::open(":memory:").await.unwrap();
+    let state = AppState::new(
+        db.clone(),
+        Vault::from_base64(&STANDARD.encode([7; 32])).unwrap(),
+        MANAGEMENT,
+        PROXY,
+    )
+    .unwrap();
     let a = state
         .accounts
         .create(
@@ -492,6 +504,26 @@ async fn single_account_outputs_are_authenticated_and_never_fall_back() {
         )
         .await
         .unwrap();
+    assert!(!a.in_pool && !b.in_pool && !gemini.in_pool);
+    let legacy_id = b.id.clone();
+    db.run(move |conn| {
+        conn.execute(
+            "UPDATE accounts SET metadata=json_remove(metadata,'$.in_pool') WHERE id=?1",
+            [legacy_id],
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    assert!(
+        state
+            .accounts
+            .get(b.id.clone())
+            .await
+            .unwrap()
+            .unwrap()
+            .in_pool
+    );
     let app = router(state.clone());
     let pinned = format!("/by-account/{}/v1/chat/completions", a.id);
     for key in [None, Some(MANAGEMENT)] {
@@ -512,6 +544,7 @@ async fn single_account_outputs_are_authenticated_and_never_fall_back() {
         (pinned.as_str(), "only-b", None),
         ("/by-account/unknown/v1/chat/completions", "shared", None),
         ("/v1/chat/completions", "only-b", Some("b")),
+        ("/v1/chat/completions", "only-a", None),
     ] {
         let response = app
             .clone()
@@ -529,6 +562,69 @@ async fn single_account_outputs_are_authenticated_and_never_fall_back() {
                 assert_eq!(decode(response).await["served_by"], value);
             }
             None => assert_eq!(response.status(), StatusCode::NOT_FOUND),
+        }
+    }
+    let pool_path = format!("/api/v1/accounts/{}/pool", a.id);
+    let unauthorized = app
+        .clone()
+        .oneshot(request(
+            "PATCH",
+            &pool_path,
+            Some(PROXY),
+            json!({"in_pool":true}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
+    for opted_in in [true, false] {
+        let updated = app
+            .clone()
+            .oneshot(request(
+                "PATCH",
+                &pool_path,
+                Some(MANAGEMENT),
+                json!({"in_pool":opted_in}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(updated.status(), StatusCode::OK);
+        let updated = decode(updated).await;
+        assert_eq!(updated["in_pool"], opted_in);
+        assert_eq!(updated["enabled"], true);
+        assert!(updated.get("api_key").is_none());
+        let catalog = app
+            .clone()
+            .oneshot(request("GET", "/v1/models", Some(PROXY), Value::Null))
+            .await
+            .unwrap();
+        let catalog = decode(catalog).await;
+        let ids: Vec<&str> = catalog["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect();
+        let expected = if opted_in {
+            vec!["only-a", "only-b", "shared"]
+        } else {
+            vec!["only-b", "shared"]
+        };
+        assert_eq!(ids, expected);
+        let routed = app
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/v1/chat/completions",
+                Some(PROXY),
+                json!({"model":"only-a"}),
+            ))
+            .await
+            .unwrap();
+        if opted_in {
+            assert_eq!(routed.status(), StatusCode::OK);
+            assert_eq!(decode(routed).await["served_by"], "a");
+        } else {
+            assert_eq!(routed.status(), StatusCode::NOT_FOUND);
         }
     }
     let models = app

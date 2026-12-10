@@ -55,6 +55,8 @@ pub struct Account {
     pub base_url: String,
     pub models: Vec<String>,
     pub enabled: bool,
+    #[serde(default = "legacy_pool_membership")]
+    pub in_pool: bool,
     pub note: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -67,6 +69,11 @@ pub struct Account {
     pub codex: Option<CodexProfile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota: Option<CodexQuota>,
+}
+
+// Existing metadata without this field retains its previous routing behavior.
+fn legacy_pool_membership() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -150,6 +157,7 @@ impl Accounts {
             base_url: input.base_url.trim_end_matches('/').into(),
             models: input.models,
             enabled: true,
+            in_pool: false,
             note: input.note,
             created_at: now,
             updated_at: now,
@@ -205,6 +213,20 @@ impl Accounts {
         id: String,
         channel: Option<DisplayChannel>,
     ) -> Result<Option<Account>> {
+        self.update_api_key(id, move |account| account.display_channel = channel)
+            .await
+    }
+
+    pub async fn set_pool_membership(&self, id: String, in_pool: bool) -> Result<Option<Account>> {
+        self.update_api_key(id, move |account| account.in_pool = in_pool)
+            .await
+    }
+
+    async fn update_api_key(
+        &self,
+        id: String,
+        update: impl FnOnce(&mut Account) + Send + 'static,
+    ) -> Result<Option<Account>> {
         self.database
             .run(move |db| {
                 let transaction =
@@ -221,7 +243,7 @@ impl Accounts {
                 if account.credential_kind != CredentialKind::ApiKey {
                     return Ok(None);
                 }
-                account.display_channel = channel;
+                update(&mut account);
                 account.updated_at = Utc::now().timestamp_millis();
                 transaction.execute(
                     "UPDATE accounts SET metadata=?1 WHERE id=?2",
@@ -301,6 +323,7 @@ impl Accounts {
             base_url: "https://chatgpt.com/backend-api/codex".into(),
             models: vec![],
             enabled: true,
+            in_pool: false,
             note,
             created_at: now,
             updated_at: now,

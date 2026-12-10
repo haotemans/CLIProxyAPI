@@ -41,6 +41,7 @@ export interface Account {
   base_url: string;
   models: string[];
   enabled: boolean;
+  in_pool: boolean;
   credential_kind: "api_key" | "codex_oauth";
   codex?: { email?: string; plan_type?: string; expires_at?: number | null };
   quota?: Quota;

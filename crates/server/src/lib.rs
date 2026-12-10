@@ -133,6 +133,10 @@ pub fn router(state: AppState) -> Router {
         .route("/accounts/legacy-inventory", get(list_legacy_accounts))
         .route("/accounts/import/codex", post(codex::import_account))
         .route("/accounts/{id}/display-channel", post(set_display_channel))
+        .route(
+            "/accounts/{id}/pool",
+            axum::routing::patch(set_pool_membership),
+        )
         .route("/accounts/{id}/refresh", post(codex::refresh_account))
         .route("/accounts/{id}/quota", post(codex::fetch_quota))
         .route("/oauth/codex", post(oauth::start_login))
@@ -286,6 +290,26 @@ async fn set_enabled(
         .await
         .map_err(ApiError::internal)?
         .ok_or(ApiError(StatusCode::NOT_FOUND, "account not found"))?;
+    Ok(Json(json!(account)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PoolPatch {
+    in_pool: bool,
+}
+
+async fn set_pool_membership(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(patch): Json<PoolPatch>,
+) -> Result<Json<Value>, ApiError> {
+    let account = state
+        .accounts
+        .set_pool_membership(id, patch.in_pool)
+        .await
+        .map_err(ApiError::internal)?
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "API-key account not found"))?;
     Ok(Json(json!(account)))
 }
 

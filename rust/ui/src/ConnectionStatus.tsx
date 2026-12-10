@@ -10,12 +10,12 @@ interface RouteEvent {
   status: string;
 }
 
-export function ConnectionStatus({ api, revision, launch, accounts, routable }: {
+export function ConnectionStatus({ api, revision, launch, accounts, pooled }: {
   api: Api;
   revision: number;
   launch?: LauncherSelection;
   accounts: Account[];
-  routable: Account[];
+  pooled: Account[];
 }) {
   const [result, setResult] = useState<{ revision: number; event?: RouteEvent; failed?: true }>();
   useEffect(() => {
@@ -33,7 +33,7 @@ export function ConnectionStatus({ api, revision, launch, accounts, routable }: 
   const current = result?.revision === revision ? result : undefined;
   const route = current?.event;
   const account = route && accounts.find(item => item.id === route.auth_file);
-  const configured = routable.filter(item => item.models.length > 0);
+  const configured = pooled.filter(item => item.models.length > 0);
   const modelCount = new Set(configured.flatMap(item => item.models)).size;
   const clientLabel = launch?.client === "codex" ? "Codex" : "Antigravity CLI";
   const loginLabel = launch?.mode === "api-key" ? "API Key" : launch?.client === "codex" ? "ChatGPT 登录" : "Google 登录";
@@ -63,12 +63,12 @@ export function ConnectionStatus({ api, revision, launch, accounts, routable }: 
     <details className="route-status-models">
       <summary><Boxes size={16} aria-hidden="true" /> 中转模型 <span>{modelCount}</span></summary>
       {configured.length ? <>
-        <p>已启用账号的配置清单，未验证上游权限。</p>
+        <p>合集账号的配置清单，未验证上游权限。</p>
         <ul>{configured.map(item => <li key={item.id}>
           <strong>{channelNames[item.display_channel ?? item.protocol]} · {item.name}</strong>
           <div>{[...new Set(item.models)].map(model => <code key={model}>{model}</code>)}</div>
         </li>)}</ul>
-      </> : <p>还没有为启用的 API Key 配置模型。</p>}
+      </> : <p>合集还没有配置模型。</p>}
     </details>
   </section>;
 }

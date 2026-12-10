@@ -6,8 +6,8 @@ import { chromium } from 'playwright';
 
 const accounts = [{ id: 'existing', name: 'Existing subscription', protocol: 'openai', credential_kind: 'codex_oauth', base_url: 'https://chatgpt.com/backend-api/codex', models: [], enabled: true, note: '', codex: { email: 'test@example.com', plan_type: 'plus' } }];
 accounts.push(
-  { id: 'claude', name: 'Claude · 开发工作区', protocol: 'anthropic', credential_kind: 'api_key', base_url: 'https://api.anthropic.com/v1', models: ['claude-sonnet'], enabled: true, note: '日常开发与代码审查' },
-  { id: 'gemini', name: 'Gemini · 备用账户', protocol: 'gemini', credential_kind: 'api_key', base_url: 'https://generativelanguage.googleapis.com/v1beta', models: ['gemini-pro'], enabled: false, note: '按需启用' },
+  { id: 'claude', name: 'Claude · 开发工作区', protocol: 'anthropic', credential_kind: 'api_key', base_url: 'https://api.anthropic.com/v1', models: ['claude-sonnet'], enabled: true, in_pool: true, note: '日常开发与代码审查' },
+  { id: 'gemini', name: 'Gemini · 备用账户', protocol: 'gemini', credential_kind: 'api_key', base_url: 'https://generativelanguage.googleapis.com/v1beta', models: ['gemini-pro'], enabled: false, in_pool: true, note: '按需启用' },
 );
 accounts[0].quota = { observed_at: Date.now(), rate_limit: { primary_window: { used_percent: 38, limit_window_seconds: 18000, reset_at: Date.now() + 3600000 }, secondary_window: { used_percent: 62, limit_window_seconds: 604800, reset_at: Date.now() + 86400000 } } };
 const sessions = new Map();
@@ -46,7 +46,7 @@ const server = createServer(async (request, response) => {
     if (path === '/api/v1/accounts' && request.method === 'GET') { response.end(JSON.stringify({ accounts })); return; }
     if ((path === '/api/v1/accounts' || path === '/api/v1/accounts/import/codex') && request.method === 'POST') {
       const imported = path.endsWith('/codex');
-      const value = imported ? { ...accounts[0], id: 'imported', name: body.name, note: body.note } : { id: accounts.some(a => a.id === 'created') ? `created-${accounts.length}` : 'created', name: body.name, protocol: body.protocol, display_channel: body.display_channel, base_url: body.base_url, models: body.models, note: body.note, enabled: true, credential_kind: 'api_key' };
+      const value = imported ? { ...accounts[0], id: 'imported', name: body.name, note: body.note } : { id: accounts.some(a => a.id === 'created') ? `created-${accounts.length}` : 'created', name: body.name, protocol: body.protocol, display_channel: body.display_channel, base_url: body.base_url, models: body.models, note: body.note, enabled: true, in_pool: false, credential_kind: 'api_key' };
       accounts.push(value);
       response.writeHead(201).end(JSON.stringify(value)); return;
     }
@@ -55,6 +55,15 @@ const server = createServer(async (request, response) => {
       const account = accounts.find((value) => value.id === channelPath[1]);
       assert.ok(account && account.credential_kind === 'api_key');
       account.display_channel = body.display_channel;
+      response.end(JSON.stringify(account));
+      return;
+    }
+    const poolPath = path.match(/^\/api\/v1\/accounts\/([^/]+)\/pool$/);
+    if (poolPath && request.method === 'PATCH') {
+      const account = accounts.find(value => value.id === poolPath[1]);
+      assert.equal(account.credential_kind, 'api_key');
+      assert.equal(typeof body.in_pool, 'boolean');
+      account.in_pool = body.in_pool;
       response.end(JSON.stringify(account));
       return;
     }
@@ -844,6 +853,19 @@ try {
   assert.equal(xaiRequest.body.display_channel, 'xai');
   assert.equal(xaiRequest.body.base_url, 'https://api.x.ai/v1');
   assert.ok(!(await page.content()).includes('synthetic-xai-key'));
+  const poolInspector = page.locator('#account-inspector');
+  await poolInspector.getByText('未加入中转合集', { exact: true }).waitFor();
+  await poolInspector.locator('.inspector-manage').click();
+  const membership = page.getByRole('checkbox', { name: '加入中转合集' });
+  assert.equal(await membership.isChecked(), false);
+  await membership.click();
+  await poolInspector.getByText('已加入中转合集', { exact: true }).waitFor();
+  assert.equal(await membership.isChecked(), true);
+  await membership.click();
+  await poolInspector.getByText('未加入中转合集', { exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await membership.waitFor({ state: "hidden" });
+  assert.deepEqual(calls.filter(call => call.path.endsWith('/pool')).slice(-2).map(call => call.body.in_pool), [true, false]);
   await page.locator('#account-inspector').getByRole('button', { name: '单账号 API' }).click();
   assert.equal(await page.locator('#proxy-output').inputValue(), accounts.find(a => a.name === 'Grok API fixture').id);
   assert.match(await page.locator('#proxy-base').inputValue(), /\/by-account\/[^/]+\/v1$/);
@@ -859,6 +881,16 @@ try {
 
   await page.evaluate(() => window.scrollTo(0, 0));
   await screenshot('grok-channel');
+  for (const account of accounts) account.in_pool = false;
+  await page.locator('#refresh').click();
+  await page.getByText('合集还没有配置模型。').waitFor({ state: 'attached' });
+  await page.locator('[data-view="proxy"]').click();
+  await poolOutput.click();
+  await page.getByText(/合集还没有账号/).waitFor();
+  assert.equal(await page.getByRole('button', { name: '复制中转地址' }).count(), 0);
+  await singleOutput.click();
+  assert.match(await page.locator('#proxy-base').inputValue(), /\/by-account\//);
+  await page.locator('[data-view="accounts"]').click();
   for (const account of accounts) account.enabled = false;
   await page.locator('[data-view="proxy"]').click();
   await page.locator('#refresh').click();
