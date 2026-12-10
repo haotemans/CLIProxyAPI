@@ -108,6 +108,18 @@ account and its first method. A labeled authenticator link must match the
 selected account; this prevents attaching another account's code by mistake.
 Existing vault files open without conversion.
 
+The selected account's overview shows a masked local secret, a reveal-on-demand
+authenticator code, remaining quota windows, and today's metered tokens (UTC).
+Add **本机密钥 / 密码** to store a value in the encrypted vault; an existing API
+key stored on the proxy is never fetched or displayed. A revealed local value
+is masked again after 20 seconds or when switching accounts.
+
+Choose **关联路由账号** explicitly to attribute metrics to a RouteDeck account.
+There is no automatic match by email or label. Quota percentages are from the
+linked account's last available upstream snapshot, not a Google-wide balance.
+Token totals are from the local proxy and exclude unmetered requests. Missing
+quota or usage appears as unavailable, not as zero.
+
 - Add an authenticator setup key (Base32) or a standard `otpauth://totp` URI.
   Google Authenticator-style time-based codes are generated locally; HOTP,
   QR image scanning, and Authenticator migration bundles are not supported.

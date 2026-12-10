@@ -527,7 +527,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
           {view === "proxy" && (
             <ProxyView capabilities={capabilities} accounts={routable} />
           )}
-          <TwoFactor active={view === "twofactor"} dirty={vaultDirty} onDirty={setVaultDirty} />
+          <TwoFactor active={view === "twofactor"} dirty={vaultDirty} onDirty={setVaultDirty} api={api} accounts={accounts} />
           <p id="status" role="status" className={notice === "数据已更新" || !notice ? "visually-hidden" : "status-message"}>
             {notice}
           </p>

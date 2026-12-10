@@ -2966,3 +2966,41 @@
     .factor-provider button[aria-pressed="true"] { border-color: Highlight; text-decoration: underline; }
   }
 }
+
+@layer routedeck {
+  .snapshot-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin-block: 0 0.6rem;
+  }
+  .snapshot-cell {
+    display: grid;
+    gap: 0.32rem;
+    align-content: start;
+    min-inline-size: 0;
+    min-block-size: 6.2rem;
+    padding: 0.65rem 0.7rem;
+    border: 1px solid #e7e3ef;
+    border-radius: 0.75rem;
+    background: #faf9fd;
+    overflow-wrap: anywhere;
+  }
+  .snapshot-cell h3 { margin: 0; gap: 0.36rem; color: var(--muted); font-size: 0.8rem; font-weight: 630; }
+  .snapshot-cell h3 svg { color: var(--accent); }
+  .snapshot-cell strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+  .snapshot-cell .factor-actions { gap: 0.3rem; }
+  .snapshot-quota { display: grid; gap: 0.14rem; font-size: 0.76rem; }
+  .snapshot-quota > div { display: flex; gap: 0.5rem; align-items: baseline; }
+  .snapshot-link { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.45rem; align-items: center; margin-block-end: 0.85rem; font-size: 0.82rem; }
+  .snapshot-link label { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--muted); }
+  .snapshot-link select { inline-size: 100%; min-inline-size: 0; }
+  .snapshot-cell .snapshot-refresh { justify-self: start; padding-inline: 0.25rem; }
+  @container factor-workspace (width < 32rem) {
+    .snapshot-link { grid-template-columns: minmax(0, 1fr); }
+  }
+  @container factor-workspace (width < 21rem) {
+    .snapshot-grid { grid-template-columns: minmax(0, 1fr); }
+    .snapshot-cell { min-block-size: auto; }
+  }
+}

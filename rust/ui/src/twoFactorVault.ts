@@ -5,6 +5,7 @@ const maxFile = 1024 * 1024;
 export const vaultFileLimit = maxFile;
 export const factorNames = {
   totp: "验证器动态码",
+  private: "本机密钥 / 密码",
   backup: "备用验证码",
   passkey: "通行密钥",
   hardware: "安全密钥",
@@ -16,9 +17,10 @@ export type FactorType = keyof typeof factorNames;
 type Hash = "SHA-1" | "SHA-256" | "SHA-512";
 type Totp = { secret: string; hash: Hash; digits: 6 | 8; period: number };
 type Backup = { code: string; used: boolean };
-export type Factor = { id: string; service: string; account: string } & (
+export type Factor = { id: string; service: string; account: string; linkedAccountId?: string } & (
   { type: "totp"; otp: Totp } | { type: "backup"; codes: Backup[] }
-  | { type: Exclude<FactorType, "totp" | "backup">; label: string }
+  | { type: "private"; value: string }
+  | { type: Exclude<FactorType, "totp" | "backup" | "private">; label: string }
 );
 export type VaultFile = { format: "routedeck-2fa"; version: 1; salt: string; iv: string; data: string };
 
@@ -115,6 +117,7 @@ export function validateFactors(value: unknown): Factor[] {
         ids.has(factor.id) || !valueOk(factor.service, 80) || !valueOk(factor.account, 160) ||
         typeof factor.type !== "string" || !Object.hasOwn(factorNames, factor.type)) throw invalid();
     ids.add(factor.id);
+    if (factor.linkedAccountId !== undefined && !valueOk(factor.linkedAccountId, 200)) throw invalid();
     if (factor.type === "totp") {
       const otp = factor.otp;
       if (!isRecord(otp) || typeof otp.secret !== "string" ||
@@ -125,6 +128,8 @@ export function validateFactors(value: unknown): Factor[] {
       if (!Array.isArray(factor.codes) || !factor.codes.length || factor.codes.length > 30 ||
           factor.codes.some((item: unknown) => !isRecord(item) || !valueOk(item.code, 64) || typeof item.used !== "boolean")) throw invalid();
       if (new Set(factor.codes.map(item => item.code)).size !== factor.codes.length) throw invalid();
+    } else if (factor.type === "private") {
+      if (!valueOk(factor.value, 2048)) throw invalid();
     } else if (typeof factor.label !== "string" || (factor.label !== "" && !valueOk(factor.label, 160))) throw invalid();
   }
   return value;

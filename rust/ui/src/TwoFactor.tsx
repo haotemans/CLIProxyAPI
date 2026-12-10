@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Download, ExternalLink, Fingerprint, LockKeyhole, Plus, ShieldCheck, UserRound } from "lucide-react";
+import { AccountSnapshot } from "./AccountSnapshot";
+import type { Account, Api } from "./types";
 import type { Factor, FactorType, VaultFile } from "./twoFactorVault";
 import { factorNames, newSalt, parseTotp, readEnvelope, seal, totp, unseal, vaultFileLimit, vaultKey } from "./twoFactorVault";
 
@@ -16,8 +18,8 @@ function identity(service: string, account: string) {
   return JSON.stringify([name, name === "Google" ? account.trim().toLowerCase() : account.trim()]);
 }
 
-export function TwoFactor({ active, dirty, onDirty }: {
-  active: boolean; dirty: boolean; onDirty: (dirty: boolean) => void;
+export function TwoFactor({ active, dirty, onDirty, api, accounts }: {
+  active: boolean; dirty: boolean; onDirty: (dirty: boolean) => void; api: Api; accounts: Account[];
 }) {
   const [file, setFile] = useState<VaultFile>();
   const [session, setSession] = useState<{ key: CryptoKey; factors: Factor[] }>();
@@ -153,7 +155,8 @@ export function TwoFactor({ active, dirty, onDirty }: {
     const bound = isNew ? undefined : selected?.[0];
     let service = bound?.service ?? serviceName(field(data, "service"));
     let account = bound?.account ?? field(data, "account").trim();
-    const details = field(data, "details").trim();
+    const raw = field(data, "details");
+    const details = kind === "private" ? raw : raw.trim();
     // Clear secrets on every attempt, but keep the account and method fields.
     const secretField = form.elements.namedItem("details");
     if (secretField instanceof HTMLInputElement || secretField instanceof HTMLTextAreaElement) secretField.value = "";
@@ -176,6 +179,12 @@ export function TwoFactor({ active, dirty, onDirty }: {
         const codes = [...new Set(details.split(/\r?\n/).map(x => x.trim()).filter(Boolean))];
         if (!codes.length || codes.length > 30 || codes.some(x => x.length > 64)) throw new Error();
         entry = { id, service, account, type: kind, codes: codes.map(code => ({ code, used: false })) };
+      } else if (kind === "private") {
+        if (!details || /[\x00-\x1f\x7f]/.test(details)) {
+          setNotice("请填写单行密钥或密码。");
+          return;
+        }
+        entry = { id, service, account, type: kind, value: details };
       } else {
         entry = { id, service, account, type: kind, label: details };
       }
@@ -193,6 +202,8 @@ export function TwoFactor({ active, dirty, onDirty }: {
         setNotice("这组账号已经记录了这种方式，未覆盖原记录。");
         return;
       }
+      const boundId = existing?.find(item => item.linkedAccountId)?.linkedAccountId;
+      if (boundId) entry.linkedAccountId = boundId;
       save([...session.factors, entry], accountId);
     } catch {
       setNotice(kind === "totp" ? "无法识别。请输入 Base32 设置密钥或 otpauth://totp 链接。" : "请每行填一个备用码，最多 30 个。");
@@ -233,6 +244,17 @@ export function TwoFactor({ active, dirty, onDirty }: {
   const currentId = selectedId && visibleIds.includes(selectedId) ? selectedId : visibleIds[0];
   const selected = currentId ? groups.get(currentId) : undefined;
   const mode = adding ?? (!groups.size ? "account" : null);
+  const otp = selected?.find(entry => entry.type === "totp");
+  const privateFactor = selected?.find(entry => entry.type === "private");
+  const linkedId = selected?.find(entry => entry.linkedAccountId)?.linkedAccountId;
+  const usedLinks = new Set([...groups].flatMap(([groupId, entries]) => groupId === currentId ? []
+    : entries.flatMap(entry => entry.linkedAccountId ? [entry.linkedAccountId] : [])));
+
+  function setAccountLink(id: string) {
+    if (!session || !currentId || (id && (!accounts.some(account => account.id === id) || usedLinks.has(id)))) return;
+    save(session.factors.map(entry => identity(entry.service, entry.account) === currentId
+      ? { ...entry, linkedAccountId: id || undefined } : entry), currentId);
+  }
   const unlocked = Boolean(session);
 
   useEffect(() => {
@@ -341,10 +363,10 @@ export function TwoFactor({ active, dirty, onDirty }: {
                 <select id="factor-kind" value={kind} onChange={e => setKind(e.target.value as FactorType)}>
                   {kinds.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
                 </select>
-                <label htmlFor="factor-content">{kind === "totp" ? "设置密钥或验证器链接" : kind === "backup" ? "备用验证码（每行一个）" : "设备或方式备注（可选）"}</label>
+                <label htmlFor="factor-content">{kind === "totp" ? "设置密钥或验证器链接" : kind === "backup" ? "备用验证码（每行一个）" : kind === "private" ? "密钥或密码（仅保存在本机保险库）" : "设备或方式备注（可选）"}</label>
                 {kind === "backup" ? <textarea id="factor-content" name="details" required maxLength={2048} spellCheck={false} autoComplete="off" /> :
-                  <input key={kind} id="factor-content" name="details" type={kind === "totp" ? "password" : "text"} required={kind === "totp"}
-                    maxLength={kind === "totp" ? 2048 : 160} spellCheck={false} autoComplete="off" />}
+                  <input key={kind} id="factor-content" name="details" type={kind === "totp" || kind === "private" ? "password" : "text"} required={kind === "totp" || kind === "private"}
+                    maxLength={kind === "totp" || kind === "private" ? 2048 : 160} spellCheck={false} autoComplete="off" />}
                 {notice && <p className="status-message" role="status">{notice}</p>}
                 <div className="factor-actions">
                   <button disabled={busy}>添加到保险库</button>
@@ -354,10 +376,13 @@ export function TwoFactor({ active, dirty, onDirty }: {
             </div>
             {!selected && !mode && <p>在账号列表中选择一个账号。</p>}
             {selected && mode !== "account" && <div className="factor-group" key={currentId}>
+              <AccountSnapshot api={api} accounts={accounts} linkedId={linkedId} reserved={usedLinks} busy={busy}
+                link={setAccountLink} otp={otp && <Code key={otp.id} factor={otp} notify={setNotice} />}
+                secret={privateFactor && <PrivateValue key={privateFactor.id} value={privateFactor.value} notify={setNotice} />} />
               {selected.map(item => <article className="factor-row" key={item.id}>
                 <strong>{factorNames[item.type]}</strong>
                 <div className="factor-value">
-                  {item.type === "totp" ? <Code factor={item} notify={setNotice} /> : item.type === "backup" ?
+                  {item.type === "totp" || item.type === "private" ? <span>已配置</span> : item.type === "backup" ?
                     <BackupCodes factor={item} busy={busy} notify={setNotice} onUsed={index => save(session.factors.map(current =>
                       current.id === item.id ? { ...item, codes: item.codes.map((code, i) => i === index ? { ...code, used: true } : code) } : current
                     ))} /> : <span>{item.label && `${item.label} · `}仅记录</span>}
@@ -372,6 +397,28 @@ export function TwoFactor({ active, dirty, onDirty }: {
         </div>
       )}
     </section>
+  );
+}
+
+function PrivateValue({ value, notify }: { value: string; notify: (text: string) => void }) {
+  const [visible, show] = useState(false);
+  useEffect(() => {
+    if (!visible) return;
+    const timeout = window.setTimeout(() => show(false), 20_000);
+    return () => window.clearTimeout(timeout);
+  }, [visible]);
+  return (
+    <div className="factor-actions">
+      {visible ? <output aria-label="本机密钥或密码">{value}</output>
+        : <strong aria-label="密钥已遮住">••••••••</strong>}
+      <button type="button" className="secondary" onClick={() => show(!visible)}>{visible ? "隐藏密钥" : "显示密钥"}</button>
+      {visible && <button type="button" className="ghost" onClick={() => {
+        void (async () => {
+          try { await navigator.clipboard.writeText(value); notify("已复制密钥。"); }
+          catch { notify("无法访问剪贴板，可以手动复制。"); }
+        })();
+      }}>复制密钥</button>}
+    </div>
   );
 }
 

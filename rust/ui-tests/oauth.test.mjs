@@ -512,10 +512,49 @@ try {
   assert.equal(await page.locator('output').count(), 0);
   await twoClick('显示下一枚');
   assert.equal(await page.locator('output[aria-label="备用验证码"]').textContent(), '9999 0000');
-  await twoClick('锁定');
-  assert.equal(await page.locator('output').count(), 0);
   assert.equal(calls.length, originalCalls);
   assert.deepEqual(sent, []);
+  await testAccount.click();
+  await addFactor('private', 'sample-not-a-real-password');
+  const card = page.getByRole('group', { name: '账号概览' });
+  const cardSecret = card.locator('output[aria-label="本机密钥或密码"]');
+  assert.equal(await cardSecret.count(), 0);
+  await twoClick('显示密钥');
+  assert.equal(await cardSecret.textContent(), 'sample-not-a-real-password');
+  await studioAccount.click();
+  assert.equal(await cardSecret.count(), 0);
+  await testAccount.click();
+  assert.equal(await cardSecret.count(), 0);
+  assert.equal(await page.locator('#snapshot-tokens').textContent(), '未关联');
+
+  summary = { rows: [
+    {key: 'existing', requests: 4, total_tokens: 1234, unmetered_requests: 1},
+    {key: 'claude', requests: 1, total_tokens: 99999, unmetered_requests: 0},
+  ], totals: {requests: 5, total_tokens: 101233, unmetered_requests: 1} };
+  await page.locator('#snapshot-account').selectOption('existing');
+  await page.locator('#snapshot-tokens').filter({hasText: '≥ 1,234'}).waitFor();
+  assert.match(await card.textContent(), /62%/);
+  assert.match(await card.textContent(), /38%/);
+  assert.equal((await card.textContent()).includes('99,999'), false);
+  const cardRequest = calls.filter(call => call.query.auth_file === 'existing').at(-1);
+  assert.equal(cardRequest.query.group_by, 'auth_file');
+  assert.equal(Number(cardRequest.query.from) % 86400000, 0);
+  assert.equal(cardRequest.method, 'GET');
+  await studioAccount.click();
+  assert.equal(await page.locator('#snapshot-tokens').textContent(), '未关联');
+  assert.ok(await page.locator('#snapshot-account option[value="existing"]').isDisabled());
+  await testAccount.click();
+  await page.locator('#snapshot-tokens').filter({hasText: '≥ 1,234'}).waitFor();
+  await screenshot('account-snapshot');
+  const cardFile = page.waitForEvent('download');
+  await twoClick('保存加密文件');
+  const snapshotDownload = await cardFile;
+  const snapshotBytes = await readFile(await snapshotDownload.path());
+  for (const text of ['sample-not-a-real-password', 'linkedAccountId', 'test-user@example.test']) assert.ok(!snapshotBytes.includes(text));
+  await twoClick('确认文件已保存');
+  await twoClick('锁定');
+  assert.equal(await page.locator('output').count(), 0);
+  assert.ok(sent.every(body => body === null));
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
   page.off('request', watchApi);
   assert.deepEqual(errors, []);
