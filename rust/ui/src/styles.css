@@ -3792,3 +3792,34 @@
   .launcher-content :is(#launch-command, #launch-profile) { min-inline-size: 0; inline-size: 100%; box-sizing: border-box; }
   .launcher-content > button { justify-self: start; }
 }
+
+@layer routedeck {
+  .route-status {
+    margin-block: 0 0.65rem;
+    border: 1px solid #dce1eb;
+    border-radius: 0.78rem;
+    background: #fff;
+    color: #252d42;
+    min-inline-size: 0;
+    font-size: 0.78rem;
+  }
+  .route-status-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .route-status-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0.46rem; padding: 0.48rem 0.68rem; }
+  .route-status-tile + .route-status-tile { border-inline-start: 1px solid #e5e9f1; }
+  .route-status-tile > svg { color: #465bb5; margin-block-start: 0.12rem; }
+  .route-status-tile :is(span, strong, small) { display: block; overflow-wrap: anywhere; }
+  .route-status-tile :is(span, small), .route-status-models p { color: #515c74; }
+  .route-status-models { border-block-start: 1px solid #e5e9f1; }
+  .route-status-models summary { cursor: pointer; padding: 0.38rem 0.68rem; width: fit-content; }
+  .route-status-models summary svg { margin-inline: 0.18rem; vertical-align: text-bottom; color: #465bb5; }
+  .route-status-models summary span { margin-inline-start: 0.18rem; background: #eef0ff; color: #394992; border-radius: 0.4rem; padding: 0.05rem 0.28rem; font-variant-numeric: tabular-nums; }
+  .route-status-models p { margin: 0.1rem 0.68rem 0.45rem; }
+  .route-status-models ul { padding: 0 0.68rem 0.45rem; margin: 0; list-style: none; }
+  .route-status-models li { padding-block: 0.25rem; overflow-wrap: anywhere; }
+  .route-status-models li div { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+  .route-status-models li code { background: #f2f4fa; border-radius: 0.4rem; padding: 0.08rem 0.3rem; min-inline-size: 0; }
+  @media (max-width: 38rem) {
+    .route-status-tiles { grid-template-columns: minmax(0, 1fr); }
+    .route-status-tile + .route-status-tile { border-inline-start: 0; border-block-start: 1px solid #e5e9f1; }
+  }
+}

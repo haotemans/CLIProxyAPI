@@ -36,7 +36,8 @@ import {
 } from "./types";
 import { AccountDialog, APIKeyChannelDialog, DeleteDialog, ImportDialog } from "./Dialogs";
 import { OAuthDialog } from "./OAuthDialog";
-import { LaunchDialog, type ClientLauncher } from "./LaunchDialog";
+import { LaunchDialog, type ClientLauncher, type LauncherSelection } from "./LaunchDialog";
+import { ConnectionStatus } from "./ConnectionStatus";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { TwoFactor } from "./TwoFactor";
 import { quotaWindows } from "./AccountSnapshot";
@@ -231,6 +232,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   const apiPreset = dialog === "gemini-api" ? "gemini" : dialog === "xai-api" ? "xai" : undefined;
   const [target, setTarget] = useState<Account>();
   const [launcher, setLauncher] = useState<ClientLauncher>();
+  const [lastLaunch, setLastLaunch] = useState<LauncherSelection>();
   const [deleting, setDeleting] = useState<Account>();
   const [revision, setRevision] = useState(0);
   const request = useRef(0);
@@ -418,6 +420,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
               <div className="account-top-activity">
                 <ActivityHeatmap api={api} revision={revision} variant="board" onUsage={() => setView("usage")} />
               </div>
+              <ConnectionStatus api={api} revision={revision} launch={lastLaunch} accounts={accounts} routable={routable} />
               <div className="channel-workspace">
                 <div className="channel-rail">
                   <div className="channel-strip" role="group" aria-label="按渠道查看账号">
@@ -588,7 +591,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
           } : onSaved}
         />
       )}
-      {launcher && <LaunchDialog client={launcher} close={() => setLauncher(undefined)} />}
+      {launcher && <LaunchDialog client={launcher} onDownload={setLastLaunch} close={() => setLauncher(undefined)} />}
       {editingChannel && (
         <APIKeyChannelDialog api={api} account={editingChannel} close={() => setEditingChannel(undefined)} saved={onSaved} />
       )}

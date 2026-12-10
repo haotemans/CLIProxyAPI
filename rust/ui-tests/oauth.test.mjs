@@ -19,6 +19,8 @@ const startWaiting = new Promise((resolve) => { startReceived = resolve; });
 const startRelease = new Promise((resolve) => { releaseStart = resolve; });
 let summary = { rows: [], totals: { requests: 0, unmetered_requests: 0, total_tokens: null } };
 let dailyRows = [];
+let routeEvents = [];
+let routeFailure = false;
 let dailyFailure = false;
 let legacyInventory = { configured: false, accounts: [], skipped: 0 };
 const server = createServer(async (request, response) => {
@@ -65,6 +67,11 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (path === '/api/v1/capabilities') { response.end(JSON.stringify({ protocols: ['openai', 'anthropic', 'gemini'], streaming: true, oauth_proxy: false, pinned_api: true, websocket: false, cross_protocol_translation: false })); return; }
+    if (path === '/api/v1/usage/events') {
+      assert.equal(parsedUrl.searchParams.get('page_size'), '1');
+      if (routeFailure) { response.writeHead(503).end(JSON.stringify({ error: { message: 'mock route history unavailable' } })); return; }
+      response.end(JSON.stringify({ rows: routeEvents.slice(0, 1) })); return;
+    }
     if (path.startsWith('/api/v1/usage/') && parsedUrl.searchParams.get('group_by') === 'day') {
       if (dailyFailure) { response.writeHead(503).end(JSON.stringify({ error: { message: 'mock daily history unavailable' } })); return; }
       response.end(JSON.stringify({ rows: dailyRows, totals: summary.totals })); return;
@@ -122,6 +129,29 @@ try {
   await page.locator('#management-key').fill('ui-test-management');
   await page.locator('#login-form button').click();
   await page.getByRole('article', { name: 'Existing subscription' }).waitFor();
+  const connection = page.getByRole('region', { name: '启动与中转' });
+  await connection.getByText('未下载启动脚本').waitFor();
+  await connection.getByText('还没有记录').waitFor();
+  await connection.locator('summary').click();
+  await connection.getByText('claude-sonnet', { exact: true }).waitFor();
+  assert.equal(await connection.getByText('gemini-pro', { exact: true }).count(), 0);
+  assert.equal(await connection.locator('summary span').textContent(), '1');
+  await connection.locator('summary').click();
+  routeEvents = [{ auth_file: 'claude', model: 'claude-sonnet', ts: Date.now(), status: 'ok' }];
+  await page.locator('#refresh').click();
+  await connection.getByText('Claude · 开发工作区', { exact: true }).filter({ visible: true }).waitFor();
+  assert.match(await connection.locator('.route-status-tile').last().textContent(), /claude-sonnet · 成功/);
+  routeFailure = true;
+  await page.locator('#refresh').click();
+  await connection.getByText('记录暂不可读').waitFor();
+  routeFailure = false;
+  routeEvents = [{ auth_file: 'deleted', model: 'prior-model', ts: Date.now(), status: 'error' }];
+  await page.locator('#refresh').click();
+  await connection.getByText('账号已移除或不可见').waitFor();
+  assert.match(await connection.locator('.route-status-tile').last().textContent(), /prior-model · 失败/);
+  routeEvents = [{ auth_file: 'claude', model: 'claude-sonnet', ts: Date.now(), status: 'ok' }];
+  await page.locator('#refresh').click();
+  await connection.getByText('Claude · 开发工作区', { exact: true }).filter({ visible: true }).waitFor();
   const existing = page.getByRole('article', { name: 'Existing subscription', exact: true });
   const existingSummary = existing.locator('.account-tile');
   const reauthorize = page.locator('#account-tile-dialog').getByRole('button', { name: '重新授权', exact: true });
@@ -173,6 +203,10 @@ try {
   await page.keyboard.press('Escape');
   await launcher.waitFor({ state: 'hidden' });
 
+  await connection.getByText('Codex · work-2 · API Key').waitFor();
+  await connection.getByText('运行与模型以客户端为准（/model）').waitFor();
+  assert.match(await connection.locator('.route-status-tile').last().textContent(), /claude-sonnet/);
+  await screenshot('account-route-status');
   assert.equal(await codexEntry.getByRole('button', { name: '登录 Codex', exact: true }).isVisible(), true);
   await codexEntry.getByRole('button', { name: '导入账号', exact: true }).click();
   await page.locator('#import-file').waitFor();

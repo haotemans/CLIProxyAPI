@@ -5,9 +5,14 @@ import codexScript from "../launchers/Start-Codex.ps1?raw";
 import antigravityScript from "../launchers/Start-Antigravity.ps1?raw";
 
 export type ClientLauncher = "codex" | "antigravity";
+export interface LauncherSelection {
+  client: ClientLauncher;
+  mode: "account" | "api-key";
+  profile?: string;
+}
 const profilePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 
-export function LaunchDialog({ client, close }: { client: ClientLauncher; close: () => void }) {
+export function LaunchDialog({ client, close, onDownload }: { client: ClientLauncher; close: () => void; onDownload: (selection: LauncherSelection) => void }) {
   const codex = client === "codex";
   const [mode, setMode] = useState<"account" | "api-key">("account");
   const [profile, setProfile] = useState("personal");
@@ -24,6 +29,7 @@ export function LaunchDialog({ client, close }: { client: ClientLauncher; close:
     link.href = url;
     link.download = filename;
     link.click();
+    onDownload({ client, mode, profile: codex ? profile : undefined });
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return <Modal id="client-launch-dialog" titleId="client-launch-title" title={`启动 ${name}`} close={close}>
