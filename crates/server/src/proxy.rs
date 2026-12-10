@@ -1,4 +1,4 @@
-use std::{sync::atomic::Ordering, time::Instant};
+use std::{hash::BuildHasher, sync::atomic::Ordering, time::Instant};
 
 use anyhow::{ensure, Result};
 use axum::{
@@ -70,6 +70,19 @@ fn enabled_api_key(account: &Account) -> bool {
 
 fn pooled_api_key(account: &Account) -> bool {
     enabled_api_key(account) && account.in_pool
+}
+
+fn affinity_header(headers: &HeaderMap) -> Option<&[u8]> {
+    let mut values = headers.get_all("x-session-affinity").iter();
+    let value = values.next()?.as_bytes();
+    if values.next().is_some()
+        || value.is_empty()
+        || value.len() > 128
+        || !value.iter().all(u8::is_ascii_graphic)
+    {
+        return None;
+    }
+    Some(value)
 }
 
 async fn pinned_account(state: &AppState, pin: PinnedAccount) -> Result<Account, ApiError> {
@@ -288,7 +301,24 @@ async fn forward(
                 "no enabled pool member for this model and protocol",
             ));
         }
-        let index = state.sequence.fetch_add(1, Ordering::Relaxed) % candidates.len();
+        // Rendezvous hashing avoids storing session IDs or depending on candidate order.
+        // A restart or eligibility change may move a session; never retry a sent request.
+        let index = if let Some(session) = affinity_header(&headers) {
+            candidates
+                .iter()
+                .enumerate()
+                .max_by(|(_, left), (_, right)| {
+                    state
+                        .affinity
+                        .hash_one((session, &left.id))
+                        .cmp(&state.affinity.hash_one((session, &right.id)))
+                        .then_with(|| left.id.cmp(&right.id))
+                })
+                .map(|(index, _)| index)
+                .expect("nonempty eligible pool")
+        } else {
+            state.sequence.fetch_add(1, Ordering::Relaxed) % candidates.len()
+        };
         candidates.swap_remove(index)
     };
     let payload = build_payload(payload, protocol, path, &account.payload).map_err(|_| {

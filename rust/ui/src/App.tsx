@@ -1246,6 +1246,7 @@ function ProxyView({
           <dl className="capability-list">
             {[
               ["流式响应", capabilities?.streaming],
+              ["同会话优先同账号", capabilities?.session_affinity],
               ["OAuth 账号中转", capabilities?.oauth_proxy],
               ["跨协议转换", capabilities?.cross_protocol_translation],
               ["WebSocket", capabilities?.websocket],

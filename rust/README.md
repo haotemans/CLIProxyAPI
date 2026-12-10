@@ -124,6 +124,25 @@ protocol. All supported endpoint pairs reuse the existing forwarding and usage
 accounting. Subscription OAuth and read-only accounts have no single-account API
 output. No requests are sent by changing the selector or copying an address.
 
+### Client workflow and session routing
+
+RouteDeck distinguishes independent launch, client configuration switching, and
+API routing. An independent Codex CLI launch uses its own configuration; it
+does not replace the default account. Native, reversible switching of an
+existing client's configuration is not implemented. The personal API router
+does not read or write client configuration files.
+
+In pooled routing, clients can send `x-session-affinity` (one nonempty visible
+ASCII value, up to 128 bytes), as supported by
+[MiniMax Code](https://github.com/MiniMax-AI/minimax-code/blob/main/docs/examples.md)
+when configured to send an affinity header. With the same eligible set and
+server process, a session uses the same account. Without a valid header it
+round-robins as before. The header is not persisted, logged, or sent upstream.
+Eligibility changes or a server restart may select another account. Dedicated
+URLs always use their selected account, and upstream failures are not retried
+on other accounts. This routing choice does not add cross-protocol translation,
+subscription OAuth proxying, or automatic provider failover.
+
 ## Build in GitHub Actions
 
 The shared frontend uses React 19, TypeScript, and Vite with Lucide icons. React

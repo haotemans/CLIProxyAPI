@@ -443,6 +443,7 @@ async fn single_account_outputs_are_authenticated_and_never_fall_back() {
         .route(
             "/v1/chat/completions",
             post(|headers: axum::http::HeaderMap| async move {
+                assert!(!headers.contains_key("x-session-affinity"));
                 let upstream_id = match headers["authorization"].to_str().unwrap() {
                     "Bearer fixture-key-a" => "a",
                     "Bearer fixture-key-b" => "b",
@@ -592,6 +593,46 @@ async fn single_account_outputs_are_authenticated_and_never_fall_back() {
         assert_eq!(updated["in_pool"], opted_in);
         assert_eq!(updated["enabled"], true);
         assert!(updated.get("api_key").is_none());
+        let mut served = Vec::new();
+        for _ in 0..4 {
+            let mut incoming = request(
+                "POST",
+                "/v1/chat/completions",
+                Some(PROXY),
+                json!({"model":"shared"}),
+            );
+            incoming.headers_mut().insert(
+                "x-session-affinity",
+                axum::http::HeaderValue::from_static("test-session"),
+            );
+            let response = app.clone().oneshot(incoming).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            served.push(decode(response).await["served_by"].clone());
+        }
+        assert!(served.iter().all(|value| value == &served[0]));
+        if opted_in {
+            let mut rotating = Vec::new();
+            for _ in 0..2 {
+                let mut incoming = request(
+                    "POST",
+                    "/v1/chat/completions",
+                    Some(PROXY),
+                    json!({"model":"shared"}),
+                );
+                for value in ["session-one", "session-two"] {
+                    incoming.headers_mut().append(
+                        "x-session-affinity",
+                        axum::http::HeaderValue::from_static(value),
+                    );
+                }
+                let response = app.clone().oneshot(incoming).await.unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                rotating.push(decode(response).await["served_by"].clone());
+            }
+            assert_ne!(rotating[0], rotating[1]);
+        } else {
+            assert_eq!(served[0], "b");
+        }
         let catalog = app
             .clone()
             .oneshot(request("GET", "/v1/models", Some(PROXY), Value::Null))

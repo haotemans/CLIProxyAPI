@@ -80,6 +80,7 @@ export interface Capabilities {
   streaming: boolean;
   oauth_proxy: boolean;
   pinned_api?: boolean;
+  session_affinity?: boolean;
   cross_protocol_translation: boolean;
   websocket: boolean;
 }

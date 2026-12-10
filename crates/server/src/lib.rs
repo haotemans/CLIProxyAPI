@@ -6,6 +6,7 @@ mod proxy;
 mod stream;
 
 use std::{
+    hash::RandomState,
     path::PathBuf,
     sync::{atomic::AtomicUsize, Arc},
 };
@@ -44,6 +45,7 @@ pub struct AppState {
     management_hash: [u8; 32],
     proxy_hash: [u8; 32],
     sequence: Arc<AtomicUsize>,
+    affinity: RandomState,
     legacy_auth_dir: Option<PathBuf>,
 }
 
@@ -90,6 +92,7 @@ impl AppState {
             management_hash: Sha256::digest(management_key.as_bytes()).into(),
             proxy_hash: Sha256::digest(proxy_key.as_bytes()).into(),
             sequence: Arc::new(AtomicUsize::new(0)),
+            affinity: RandomState::new(),
             legacy_auth_dir: None,
         })
     }
@@ -420,6 +423,6 @@ async fn events(
 
 async fn capabilities() -> Json<Value> {
     Json(
-        json!({"backend":"rust","version":env!("CARGO_PKG_VERSION"),"account_kinds":["api_key","codex_oauth"],"protocols":["openai","anthropic","gemini"],"streaming":true,"quota_providers":["codex"],"quota":true,"pricing":false,"oauth":true,"oauth_import_providers":["codex"],"oauth_refresh_providers":["codex"],"oauth_browser_login":true,"oauth_browser_providers":["codex"],"oauth_proxy":false,"pinned_api":true,"websocket":false,"cross_protocol_translation":false,"legacy_config_import":false}),
+        json!({"backend":"rust","version":env!("CARGO_PKG_VERSION"),"account_kinds":["api_key","codex_oauth"],"protocols":["openai","anthropic","gemini"],"streaming":true,"quota_providers":["codex"],"quota":true,"pricing":false,"oauth":true,"oauth_import_providers":["codex"],"oauth_refresh_providers":["codex"],"oauth_browser_login":true,"oauth_browser_providers":["codex"],"oauth_proxy":false,"pinned_api":true,"session_affinity":true,"websocket":false,"cross_protocol_translation":false,"legacy_config_import":false}),
     )
 }
