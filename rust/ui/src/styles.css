@@ -2549,10 +2549,10 @@
   .heatmap-day.heat-level-unknown { border-color: #7c8591; }
   .heatmap-day.heat-level-unknown::after { font-size: 0.6rem; }
   .heat-level-0 { --heat-color: #ebedf0; }
-  .heat-level-1 { --heat-color: #9be9a8; }
-  .heat-level-2 { --heat-color: #40c463; }
-  .heat-level-3 { --heat-color: #30a14e; }
-  .heat-level-4 { --heat-color: #216e39; }
+  .heat-level-1 { --heat-color: #cbd5ff; }
+  .heat-level-2 { --heat-color: #9aaaf5; }
+  .heat-level-3 { --heat-color: #6174dc; }
+  .heat-level-4 { --heat-color: #3045ae; }
   .heat-level-unknown { --heat-color: #e5e8ec; }
   .heat-partial::before { border-block-start-width: 0.37rem; border-inline-start-width: 0.37rem; }
   .heatmap-caption {
