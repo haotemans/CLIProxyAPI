@@ -14,6 +14,7 @@ import {
   PanelsTopLeft,
   Gauge,
   Layers2,
+  LockKeyhole,
   LogOut,
   Plus,
   RefreshCw,
@@ -198,6 +199,16 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   const [state, setState] = useState("");
   const [kind, setKind] = useState("");
   const [density, setDensity] = useState<Density>("compact");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const addMenu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (filtersOpen && view === "accounts") searchRef.current?.focus();
+  }, [filtersOpen, view]);
+  const runAddAction = (action: () => void) => {
+    if (addMenu.current) addMenu.current.open = false;
+    action();
+  };
   const [editingChannel, setEditingChannel] = useState<Account>();
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState("");
@@ -297,7 +308,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
     await refresh().catch((error: unknown) => setNotice(message(error)));
   };
   return (
-    <div id="workspace" className="app-shell">
+    <div id="workspace" className="app-shell light-app">
       <aside className="sidebar">
         <a className="brand" href="/">
           <Logo />
@@ -337,32 +348,26 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
       <main id="content" tabIndex={-1} className="main-content">
         <div className="page-content">
           <div className={`page-heading deck-hero ${view === "accounts" ? "tile-header" : ""}`}>
-            <h1 id="page-title">{titles[view]}</h1>
+            <h1 id="page-title">{titles[view]}{view === "accounts" && <span className="board-total" aria-label={`${totalAccounts} 个账号`}>{num(totalAccounts)}</span>}</h1>
             {view !== "twofactor" && <div className="heading-actions">
               {view === "accounts" && <>
-              <button
-                id="import-codex"
-                title="导入 Codex 账户"
-                aria-label="导入 Codex 账户"
-                className="secondary"
-                onClick={() => setDialog("import")}
-              >
-                <ArrowDownToLine size={16} />
-                导入
-              </button>
-              <button
-                id="add-account"
-                title="添加 API Key"
-                aria-label="添加 API Key"
-                onClick={() => setDialog("add")}
-              >
-                <KeyRound size={16} />
-                API Key
-              </button>
-              <button id="login-codex" title="登录 Codex" aria-label="登录 Codex" className="secondary" onClick={() => openOAuth()}>
-                <Plus size={17} />
-                Codex
-              </button>
+                <button type="button" id="board-search" className="secondary" aria-label="搜索与筛选" title="搜索与筛选"
+                  aria-expanded={filtersOpen} aria-controls="account-filters" onClick={() => setFiltersOpen(open => !open)}>
+                  <Search size={17} aria-hidden="true" />
+                </button>
+                <details className="board-add" ref={addMenu} onKeyDown={event => {
+                  if (event.key !== "Escape" || !event.currentTarget.open) return;
+                  event.preventDefault();
+                  event.currentTarget.open = false;
+                  event.currentTarget.querySelector("summary")?.focus();
+                }}>
+                  <summary><Plus size={16} aria-hidden="true" />添加</summary>
+                  <div className="board-add-options">
+                    <button id="add-account" type="button" className="ghost" onClick={() => runAddAction(() => setDialog("add"))}><KeyRound size={16} />添加 API Key</button>
+                    <button id="login-codex" type="button" className="ghost" onClick={() => runAddAction(() => openOAuth())}><Plus size={16} />登录 Codex</button>
+                    <button id="import-codex" type="button" className="ghost" onClick={() => runAddAction(() => setDialog("import"))}><ArrowDownToLine size={16} />导入 Codex 账户</button>
+                  </div>
+                </details>
               </>}
               <button
                 id="refresh"
@@ -421,9 +426,17 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                       </button>
                     ))}
                   </div>
+                  <div className="card-density" role="group" aria-label="账号卡片大小">
+                    <button type="button" aria-pressed={density === "compact"} onClick={() => setDensity("compact")}>
+                      <LayoutGrid size={16} aria-hidden="true" />小卡
+                    </button>
+                    <button type="button" aria-pressed={density === "large"} onClick={() => setDensity("large")}>
+                      <PanelsTopLeft size={16} aria-hidden="true" />大卡
+                    </button>
+                  </div>
                 </div>
                 <div className="channel-content">
-                  <search className="filters">
+                  <search id="account-filters" className="filters" hidden={!filtersOpen}>
                     <div className="search-field">
                       <label htmlFor="search" className="visually-hidden">
                         搜索账户
@@ -431,20 +444,13 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                       <Search size={17} />
                       <input
                         id="search"
+                        ref={searchRef}
                         type="search"
                         name="query"
                         placeholder="搜索"
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
                       />
-                    </div>
-                    <div className="card-density" role="group" aria-label="账号卡片大小">
-                      <button type="button" aria-pressed={density === "compact"} onClick={() => setDensity("compact")}>
-                        <LayoutGrid size={16} aria-hidden="true" />小卡
-                      </button>
-                      <button type="button" aria-pressed={density === "large"} onClick={() => setDensity("large")}>
-                        <PanelsTopLeft size={16} aria-hidden="true" />大卡
-                      </button>
                     </div>
                     <div className="filter-field">
                       <label htmlFor="state-filter">状态</label>
@@ -471,6 +477,11 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                         : `显示 ${visibleCount} / ${groupTotal} 个`}
                     </span>
                   </search>
+                  {!filtersOpen && (needle || state || kind) && (
+                    <button id="board-clear-filters" type="button" className="ghost" onClick={() => { setQuery(""); setState(""); setKind(""); }}>
+                      <X size={14} aria-hidden="true" />清除筛选
+                    </button>
+                  )}
                   {inventoryNote && (channel === "antigravity" || inventory?.configured || inventoryUnavailable) && (
                     <p className="channel-inventory-note">{inventoryNote}</p>
                   )}
@@ -611,43 +622,44 @@ function TileFace({ name, channel, kind, enabled, open, readOnly, quota, bucket,
   const requestsText = density === "large" && bucket ? `，${bucket.requests} 次请求${bucket.unmetered_requests ? `，${bucket.unmetered_requests} 次未计量` : ""}` : "";
   const description = `${statusText}，${channelNames[channel]}，${kindText}${density === "large" && email && email !== name ? `，${email}` : ""}，${quotaText}，${usageText}${requestsText}`;
   const expanded = density === "large";
-  const meters = accountWindows.map(window => <span className="tile-quota" key={window.index}>
-    <span>{window.label}<strong>{Math.round(window.left)}%</strong></span>
-    <progress value={window.left} max={100} data-window={window.seconds === 604800 ? "week" : "short"}
-      aria-label={`${window.label}剩余百分比`} />
+  const meters = accountWindows.map(window => <span className="magnet-meter" key={window.index}>
+    <progress className="visually-hidden" value={window.left} max={100} data-window={window.seconds === 604800 ? "week" : "short"}
+      aria-label={`${window.label}剩余百分比`} aria-hidden="true" />
+    <span className="meter-dial" aria-hidden="true">
+      <svg className="meter-arc" viewBox="0 0 40 40" aria-hidden="true">
+        <circle className="meter-rail" cx="20" cy="20" r="17" />
+        <circle className="meter-fill" cx="20" cy="20" r="17" pathLength={100} transform="rotate(-90 20 20)"
+          strokeDasharray={`${window.left} 100`} />
+      </svg>
+      <strong>{Math.round(window.left)}<small>%</small></strong>
+    </span>
+    <small aria-hidden="true">{window.label}</small>
   </span>);
+  const identity = <span className="tile-identity">
+    <strong title={name}>{name}</strong>
+    <span className="tile-subtitle">{expanded && email && email !== name ? email : channelNames[channel]}</span>
+  </span>;
+  const quotaSection = <span className="magnet-meters" title={quotaText}>
+    {meters.length ? meters : <span className="magnet-no-data"><Gauge size={19} aria-hidden="true" /> <span>—</span></span>}
+  </span>;
   return <button type="button" className="account-tile" data-tone={channel} onClick={open} aria-haspopup="dialog"
     aria-label={`打开账号详情：${name}`} aria-description={description}>
     <span className="tile-top">
       <ChannelMark id={channel} />
-      <span className="tile-signals">
-        {expanded && plan && <span className="tile-plan">{plan}</span>}
-        <span className={`tile-state ${enabled ? "" : "off"}`} title={statusText} aria-hidden="true"><i /></span>
-        <ArrowUpRight className="tile-arrow" size={16} aria-hidden="true" />
-      </span>
+      <span className="tile-state" data-enabled={enabled} title={statusText} aria-hidden="true"><i /></span>
     </span>
-    <span className="tile-identity">
-      <strong title={name}>{name}</strong>
-      {expanded && email && email !== name && <span className="tile-email">{email}</span>}
-    </span>
-    {expanded ? <span className="rich-tile-data">
-      <span className="rich-metric rich-usage" title={usageText}>
-        <span className="rich-label"><Activity size={16} aria-hidden="true" />Token</span>
-        <strong>{knownTokens ?? "—"}</strong>
-        {bucket && <small title={requestsText.replace(/^，/, "")}><Layers2 size={13} aria-hidden="true" />{num(bucket.requests)}</small>}
+    {identity}
+    {quotaSection}
+    {expanded ? <>
+      <span className="magnet-token" title={usageText}>
+        <strong>{knownTokens ?? "—"}</strong><small>Token</small>
+        {bucket && <small className="rich-usage" title={requestsText.replace(/^，/, "")}><Layers2 size={13} aria-hidden="true" />{num(bucket.requests)}</small>}
+        {plan && <small className="tile-plan">{plan}</small>}
       </span>
-      <span className="rich-metric rich-quota" title={quotaText}>
-        <span className="rich-label"><Gauge size={16} aria-hidden="true" />额度</span>
-        {meters.length ? meters : <strong>—</strong>}
-      </span>
-    </span> : <span className="tile-data">
-      <span className="tile-meters" title={quotaText}>
-        {meters.length ? meters : <span className="tile-quota">
-          <span><Gauge size={14} aria-hidden="true" /><strong>—</strong></span>
-          <i className="tile-track" aria-hidden="true" />
-        </span>}
-      </span>
-      <span className="tile-token" title={usageText}><Activity size={14} aria-hidden="true" /><strong>{knownTokens ?? "—"}</strong></span>
+      <span className="magnet-vault" title="打开密钥和 2FA"><LockKeyhole size={18} aria-hidden="true" /></span>
+    </> : <span className="magnet-footer" title={usageText}>
+      <span><Activity size={15} aria-hidden="true" /><strong>{knownTokens ?? "—"}</strong></span>
+      <ArrowUpRight size={15} aria-hidden="true" />
     </span>}
   </button>;
 }

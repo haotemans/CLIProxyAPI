@@ -134,6 +134,13 @@ try {
   assert.equal(await existingSummary.evaluate(button => document.activeElement === button), true);
   assert.equal(await page.locator('.channel-strip button').first().locator('.channel-count').textContent(), '3');
   await screenshot('accounts-desktop');
+  await page.locator('#board-search').click();
+  assert.equal(await page.locator('#search').evaluate(el => el === document.activeElement), true);
+  const openBoardAction = async id => {
+    const trigger = page.locator('.board-add > summary');
+    if (!await page.locator(id).isVisible()) await trigger.click();
+    await page.locator(id).click();
+  };
   await page.locator('#search').fill('example.com');
   assert.equal(await page.locator('#accounts-body article').count(), 1);
   await page.locator('#search').fill('');
@@ -191,7 +198,7 @@ try {
   }
   await page.setViewportSize({ width: 375, height: 620 });
   assert.equal(await page.locator('#accounts-body .account-tile').first().isVisible(), true);
-  await page.locator('#add-account').click();
+  await openBoardAction('#add-account');
   await page.locator('#account-dialog').waitFor();
   const scrollBeforeModalWheel = await page.evaluate(() => window.scrollY);
   await page.mouse.move(2, 400);
@@ -295,10 +302,10 @@ try {
   assert.match(await page.locator('#proxy-view').textContent(), /迁移中/);
   await screenshot('proxy-desktop');
   await page.locator('[data-view="accounts"]').click();
-  await page.locator('#add-account').click();
+  await openBoardAction('#add-account');
   await page.keyboard.press('Escape');
   await page.locator('#account-dialog').waitFor({ state: 'hidden' });
-  await page.locator('#add-account').click();
+  await openBoardAction('#add-account');
   await page.locator('#account-name').fill('Created API account');
   await page.locator('#account-channel').selectOption('antigravity');
   await page.locator('#account-base').fill('https://api.openai.com/v1');
@@ -341,7 +348,7 @@ try {
   await page.locator('#account-tile-dialog').getByRole('button', { name: '删除 Created API account', exact: true }).click();
   await page.locator('#confirm-delete').click();
   await page.getByRole('article', { name: 'Created API account' }).waitFor({ state: 'hidden' });
-  await page.locator('#import-codex').click();
+  await openBoardAction('#import-codex');
   await page.locator('#import-name').fill('Imported test account');
   await page.locator('#import-file').setInputFiles({ name: 'oversize.json', mimeType: 'application/json', buffer: Buffer.alloc(129 * 1024, ' ') });
   await page.locator('#import-form button[type=submit]').click();
@@ -357,7 +364,7 @@ try {
   await page.getByRole('article', { name: 'Imported test account' }).waitFor({ state: 'hidden' });
   assert.equal(accounts.length, 3);
 
-  await page.locator('#login-codex').click();
+  await openBoardAction('#login-codex');
   await screenshot('oauth-dialog');
   await page.locator('#oauth-name').fill('New browser subscription');
   await page.locator('#oauth-loopback').uncheck();
@@ -390,13 +397,13 @@ try {
   await page.locator('#account-tile-dialog').waitFor({ state: 'hidden' });
   const delayedId = `session-${sessions.size}`;
   holdStart = true;
-  await page.locator('#login-codex').click();
+  await openBoardAction('#login-codex');
   await page.locator('#oauth-name').fill('Delayed login');
   await page.locator('#oauth-start').click();
   await startWaiting;
   await page.locator('#oauth-close').click();
   await page.locator('#oauth-dialog').waitFor({ state: 'hidden' });
-  await page.locator('#login-codex').click();
+  await openBoardAction('#login-codex');
   await page.locator('#oauth-name').fill('Current login');
   const delayedCancelled = page.waitForResponse((response) => response.request().method() === 'DELETE' && response.url().endsWith(`/oauth/codex/${delayedId}`));
   releaseStart();
@@ -544,7 +551,10 @@ try {
   assert.equal(new Set(renderedIds).size, renderedIds.length);
   assert.equal(await existingSummary.locator('progress[data-window="short"]').getAttribute('value'), '62');
   assert.equal(await existingSummary.locator('progress[data-window="week"]').getAttribute('value'), '38');
-  assert.match(await existingSummary.textContent(), /5 小时62%周额度38%/);
+  assert.match(await existingSummary.getAttribute('aria-description'), /5 小时剩余 62%.*周额度剩余 38%/);
+  assert.equal(await existingSummary.locator('.meter-arc').count(), 2);
+  if ((await page.locator('#board-search').getAttribute('aria-expanded')) === 'true') await page.locator('#board-search').click();
+  await page.evaluate(() => window.scrollTo(0, 0));
   await screenshot('square-account-board');
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot('square-account-board-mobile');
@@ -560,10 +570,10 @@ try {
   assert.equal(await smallToggle.getAttribute('aria-pressed'), 'false');
   assert.equal(await page.locator('#accounts-body').getAttribute('data-density'), 'large');
   assert.match(await existingSummary.textContent(), /test@example.com/);
-  assert.match(await existingSummary.textContent(), /5 小时62%/);
-  assert.match(await existingSummary.textContent(), /周额度38%/);
+  assert.match(await existingSummary.getAttribute('aria-description'), /5 小时剩余 62%.*周额度剩余 38%/);
+  assert.equal(await existingSummary.locator('.meter-arc').count(), 2);
   assert.match(await existingSummary.getAttribute('aria-description'), /4 次请求，1 次未计量/);
-  assert.equal(await existingSummary.locator('.rich-usage small').textContent(), '4');
+  assert.equal(await existingSummary.locator('.rich-usage').textContent(), '4');
   assert.doesNotMatch(await page.locator('#accounts-body').textContent(), /已启用|今日 Token|暂无记录|密钥与 2FA/);
   assert.equal(await page.locator('#accounts-body output').count(), 0);
   assert.ok(!(await page.locator('#accounts-body').textContent()).includes('sample-not-a-real-password'));
@@ -581,7 +591,7 @@ try {
   assert.equal(await page.locator('#accounts-body article').count(), 2);
   await smallToggle.click();
   assert.equal(await page.locator('#accounts-body').getAttribute('data-density'), 'compact');
-  assert.equal(await existingSummary.locator('.rich-metric').count(), 0);
+  assert.equal(await existingSummary.locator('.magnet-vault').count(), 0);
   assert.equal(await page.locator('#accounts-body article').count(), 2);
   await existingSummary.focus();
   await page.keyboard.press('Enter');

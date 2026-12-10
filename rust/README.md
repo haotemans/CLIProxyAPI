@@ -109,7 +109,8 @@ selected account; this prevents attaching another account's code by mistake.
 Existing vault files open without conversion.
 
 In **账户管理**, choose a channel in the horizontal strip. Accounts appear
-as square tiles with their metadata, primary quota and metered token totals.
+as square tiles with channel-colored surfaces, separate quota rings and
+metered token totals.
 Choose **大卡** to show email (if available), request counts and quota windows
 on the board, or **小卡** for the compact grid. Neither mode reveals secrets
 or codes automatically. Open a tile for its detail dialog:
