@@ -20,6 +20,7 @@ const startRelease = new Promise((resolve) => { releaseStart = resolve; });
 let summary = { rows: [], totals: { requests: 0, unmetered_requests: 0, total_tokens: null } };
 let dailyRows = [];
 let dailyFailure = false;
+let legacyInventory = { configured: false, accounts: [], skipped: 0 };
 const server = createServer(async (request, response) => {
   try {
     const parsedUrl = new URL(request.url, 'http://localhost');
@@ -39,12 +40,21 @@ const server = createServer(async (request, response) => {
     const body = raw ? JSON.parse(raw) : null;
     calls.push({ method: request.method, path, body, query: Object.fromEntries(parsedUrl.searchParams) });
     response.setHeader('content-type', 'application/json');
+    if (path === '/api/v1/accounts/legacy-inventory') { response.end(JSON.stringify(legacyInventory)); return; }
     if (path === '/api/v1/accounts' && request.method === 'GET') { response.end(JSON.stringify({ accounts })); return; }
     if ((path === '/api/v1/accounts' || path === '/api/v1/accounts/import/codex') && request.method === 'POST') {
       const imported = path.endsWith('/codex');
-      const value = imported ? { ...accounts[0], id: 'imported', name: body.name, note: body.note } : { id: 'created', name: body.name, protocol: body.protocol, base_url: body.base_url, models: body.models, note: body.note, enabled: true, credential_kind: 'api_key' };
+      const value = imported ? { ...accounts[0], id: 'imported', name: body.name, note: body.note } : { id: 'created', name: body.name, protocol: body.protocol, display_channel: body.display_channel, base_url: body.base_url, models: body.models, note: body.note, enabled: true, credential_kind: 'api_key' };
       accounts.push(value);
       response.writeHead(201).end(JSON.stringify(value)); return;
+    }
+    const channelPath = path.match(/^\/api\/v1\/accounts\/([^/]+)\/display-channel$/);
+    if (channelPath && request.method === 'POST') {
+      const account = accounts.find((value) => value.id === channelPath[1]);
+      assert.ok(account && account.credential_kind === 'api_key');
+      account.display_channel = body.display_channel;
+      response.end(JSON.stringify(account));
+      return;
     }
     const accountPath = path.match(/^\/api\/v1\/accounts\/([^/]+)$/);
     if (accountPath && ['PATCH', 'DELETE'].includes(request.method)) {
@@ -93,7 +103,7 @@ const browser = await chromium.launch();
 try {
   await mkdir(new URL('./screenshots/', import.meta.url), { recursive: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: 'America/Los_Angeles' });
-  const screenshot = (name) => page.screenshot({ path: new URL(`./screenshots/${name}.png`, import.meta.url).pathname, fullPage: true });
+  const screenshot = (name) => page.screenshot({ path: new URL(`./screenshots/${name}.png`, import.meta.url).pathname, fullPage: true, animations: 'disabled' });
   const errors = [];
   await page.addInitScript(() => {
     globalThis.cspViolations = [];
@@ -101,7 +111,12 @@ try {
   });
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}`);
+  assert.equal(await page.title(), 'RouteDeck');
   await screenshot('login');
+  await page.setViewportSize({ width: 375, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await screenshot('login-mobile');
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.keyboard.press('Tab');
   assert.equal(await page.locator('.skip-link').evaluate((element) => element === document.activeElement), true);
   await page.locator('#management-key').fill('ui-test-management');
@@ -116,35 +131,101 @@ try {
   await page.locator('#state-filter').selectOption('disabled');
   assert.equal(await page.locator('#accounts-body article').count(), 1);
   await page.locator('#state-filter').selectOption('');
-  await page.locator('#protocol-filter').selectOption('anthropic');
+  const channels = page.getByRole('group', { name: '按渠道查看账号' });
+  await channels.getByRole('button', { name: /Claude/ }).click();
   assert.equal(await page.locator('#accounts-body article').count(), 1);
-  await page.locator('#protocol-filter').selectOption('');
+  const antigravity = channels.getByRole('button', { name: /^Antigravity/ });
+  await antigravity.click();
+  await page.locator('.channel-inventory-note').filter({ hasText: '尚未连接' }).waitFor();
+  legacyInventory = { configured: true, skipped: 0, accounts: [
+    { provider: 'antigravity', kind: 'oauth', name: 'ag-1', email: 'demo-one@example.test', enabled: true },
+    { provider: 'antigravity', kind: 'oauth', name: 'ag-2', email: 'demo-two@example.test', enabled: false },
+  ] };
+  await page.locator('#refresh').click();
+  await channels.getByRole('button', { name: 'Antigravity 2' }).waitFor();
+  assert.equal(await page.locator('#accounts-body article').count(), 2);
+  assert.equal(await page.locator('#accounts-body .card-actions').count(), 0);
+  assert.equal(await page.getByRole('region', { name: 'OAuth 账号 2' }).locator('article').count(), 2);
+  await page.locator('#kind-filter').selectOption('api_key');
+  assert.equal(await page.locator('#accounts-body article').count(), 0);
+  await page.locator('#kind-filter').selectOption('');
+  await screenshot('channel-antigravity');
+  await page.locator('#state-filter').selectOption('disabled');
+  assert.equal(await page.locator('#accounts-body article').count(), 1);
+  assert.match(await page.locator('#accounts-body').textContent(), /demo-two@example.test/);
+  await page.locator('#state-filter').selectOption('');
+  await page.locator('#search').fill('demo-one@example.test');
+  assert.equal(await page.locator('#accounts-body article').count(), 1);
+  assert.match(await antigravity.textContent(), /2/);
+  await page.locator('#search').fill('');
+  await channels.getByRole('button', { name: /^全部渠道/ }).click();
+  assert.equal(await page.locator('#accounts-body article').count(), 5);
   await page.setViewportSize({ width: 375, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   const navBounds = await page.locator('nav button').evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
   assert.equal(navBounds[0], navBounds[1]);
   await screenshot('accounts-mobile');
+  for (const width of [320, 720, 1024]) {
+    await page.setViewportSize({ width, height: 840 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `Account workspace overflows at ${width}px`);
+    assert.equal(await page.getByRole('navigation').count(), 1);
+    assert.equal(await page.getByRole('button', { name: /账户管理/ }).getAttribute('aria-pressed'), 'true');
+  }
+  await page.setViewportSize({ width: 375, height: 844 });
   assert.equal(await page.locator('#accounts-body button').first().isVisible(), true);
+  await page.locator('#add-account').click();
+  await page.locator('#account-dialog').waitFor();
+  const scrollBeforeModalWheel = await page.evaluate(() => window.scrollY);
+  await page.mouse.move(2, 400);
+  await page.mouse.wheel(0, 250);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.evaluate(() => window.scrollY), scrollBeforeModalWheel, 'Scrolling the modal backdrop must not scroll the account list');
+  await page.keyboard.press('Escape');
+  await page.locator('#account-dialog').waitFor({ state: 'hidden' });
+  await page.mouse.wheel(0, 250);
+  await page.waitForFunction((before) => window.scrollY > before, scrollBeforeModalWheel);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('[data-view="usage"]').click();
   await page.locator('#usage-empty').waitFor();
-  assert.equal(await page.title(), '用量统计 · CPA 账户中心');
+  assert.equal(await page.title(), '用量统计 · RouteDeck');
   await page.locator('#heatmap-grid button').first().waitFor();
-  assert.equal(await page.locator('#heatmap-grid button').count(), 90);
+  await page.waitForFunction(() => document.querySelectorAll('#heatmap-grid button').length === 365);
+  const yearCall = calls.filter((call) => call.query.group_by === 'day').at(-1);
+  const utcToday = Math.floor(Number(yearCall.query.to) / 86400000) * 86400000;
+  assert.equal(Number(yearCall.query.from), utcToday - 364 * 86400000);
+  await page.locator('#heatmap-range').selectOption('90');
+  await page.waitForFunction(() => document.querySelectorAll('#heatmap-grid button').length === 90);
   assert.equal(await page.locator('#heatmap-total').textContent(), '0');
   assert.equal(await page.locator('#heatmap-grid button:not(.heat-level-0)').count(), 0);
   const dayMs = 86400000;
   const todayUtc = Math.floor(Date.now() / dayMs) * dayMs;
   const todayKey = new Date(todayUtc).toISOString().slice(0, 10);
-  dailyRows = Array.from({ length: 90 }, (_, index) => ({ key: new Date(todayUtc - (89 - index) * dayMs).toISOString().slice(0, 10), requests: index === 89 ? 36 : index % 6 === 0 ? 0 : ((index * 17) % 127) + 1 }));
+  dailyRows = Array.from({ length: 90 }, (_, index) => {
+    const key = new Date(todayUtc - (89 - index) * dayMs).toISOString().slice(0, 10);
+    if (index === 89) return { key, requests: 36, total_tokens: 123456, unmetered_requests: 2 };
+    if (index === 88 || index % 11 === 0) return { key, requests: 130, total_tokens: null, unmetered_requests: 130 };
+    if (index === 87) return { key, requests: 130, total_tokens: 0, unmetered_requests: 0 };
+    if (index === 86) return { key, requests: 130, total_tokens: 999, unmetered_requests: 0 };
+    if (index % 6 === 0) return { key, requests: 0, total_tokens: null, unmetered_requests: 0 };
+    return { key, requests: ((index * 17) % 127) + 1, total_tokens: [754, 9076, 42201, 234400, 6200, 13970, 150500][index % 7], unmetered_requests: 0 };
+  });
   summary = { rows: [{ key: 'existing', requests: 24, successes: 23, input_tokens: 1200, output_tokens: 800, unmetered_requests: 1 }, { key: 'claude', requests: 12, successes: 12, input_tokens: null, output_tokens: null, unmetered_requests: 12 }], totals: { requests: 36, total_tokens: 2000, unmetered_requests: 13 } };
   await page.locator('#refresh').click();
-  const totalDaily = dailyRows.reduce((sum, row) => sum + row.requests, 0);
+  const totalDaily = dailyRows.reduce((sum, row) => sum + (row.total_tokens ?? 0), 0);
   await page.locator('#heatmap-total').filter({ hasText: totalDaily.toLocaleString('zh-CN') }).waitFor();
   assert.equal(await page.locator('#heatmap-grid button[tabindex="0"]').count(), 1);
   const todayCell = page.locator(`#heatmap-grid button[data-date="${todayKey}"]`);
   assert.equal(await todayCell.getAttribute('data-requests'), '36');
-  assert.match(await todayCell.getAttribute('aria-label'), /UTC.*36 次请求/);
+  assert.match(await todayCell.getAttribute('aria-label'), /UTC.*至少 123,456 Token.*36 次请求/);
+  assert.match(await todayCell.getAttribute('class'), /heat-level-4 heat-partial/);
+  const cellAt = (index) => page.locator(`#heatmap-grid button[data-date="${dailyRows[index].key}"]`);
+  assert.match(await cellAt(88).getAttribute('class'), /heat-level-unknown/);
+  assert.match(await cellAt(88).getAttribute('aria-label'), /Token 未知/);
+  assert.match(await cellAt(87).getAttribute('class'), /heat-level-0/);
+  assert.match(await cellAt(86).getAttribute('class'), /heat-level-1/);
+  assert.equal(await cellAt(86).getAttribute('data-requests'), '130');
+
   await todayCell.focus();
   await page.keyboard.press('ArrowLeft');
   const previousWeek = new Date(todayUtc - 7 * dayMs).toISOString().slice(0, 10);
@@ -153,17 +234,26 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.dataset.date), dailyRows[0].key);
   await page.keyboard.press('End');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.date), todayKey);
-  assert.match(await page.locator('#heatmap-detail').textContent(), /36 次请求/);
+  assert.match(await page.locator('#heatmap-detail').textContent(), /至少 123,456 Token.*36 次请求.*2 次缺少 Token/);
   const dailyCall = calls.filter((call) => call.query.group_by === 'day').at(-1);
   assert.equal(Number(dailyCall.query.from), todayUtc - 89 * dayMs);
   assert.equal(Number(dailyCall.query.from) % dayMs, 0);
   assert.equal(await page.locator('#usage-body tr').count(), 2);
   assert.match(await page.locator('#usage-body').textContent(), /未知/);
   await screenshot('usage-desktop');
-  await page.locator('.heatmap-glass-stage').screenshot({ path: new URL('./screenshots/heatmap-glass.png', import.meta.url).pathname });
+  await page.locator('.heatmap-stage').screenshot({ path: new URL('./screenshots/token-heatmap.png', import.meta.url).pathname });
   await page.setViewportSize({ width: 375, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await page.locator('[data-view="accounts"]').click();
+  await page.locator('[data-view="usage"]').click();
+  await page.locator('#heatmap-range').selectOption('90');
+  await page.locator('#heatmap-total').filter({ hasText: totalDaily.toLocaleString('zh-CN') }).waitFor();
+  await page.waitForFunction(() => document.querySelector('.heatmap-scroll').scrollLeft > 0);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await screenshot('usage-mobile');
+  await page.setViewportSize({ width: 320, height: 840 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  assert.equal(await page.locator('.heatmap-scroll').evaluate((el) => el.scrollWidth > el.clientWidth), true);
   await page.setViewportSize({ width: 1440, height: 1000 });
   dailyFailure = true;
   await page.locator('#refresh').click();
@@ -172,6 +262,14 @@ try {
   dailyFailure = false;
   await page.locator('#heatmap-error button').click();
   await page.locator('#heatmap-total').filter({ hasText: totalDaily.toLocaleString('zh-CN') }).waitFor();
+  const olderKey = new Date(todayUtc - 120 * dayMs).toISOString().slice(0, 10);
+  dailyRows.push({ key: olderKey, requests: 2, total_tokens: 123000, unmetered_requests: 0 });
+  await page.locator('#heatmap-range').selectOption('365');
+  await page.locator(`#heatmap-grid button[data-date="${olderKey}"]`).waitFor();
+  assert.equal(await page.locator('#heatmap-grid button').count(), 365);
+  assert.equal(await page.locator('#heatmap-total').textContent(), (totalDaily + 123000).toLocaleString('zh-CN'));
+  await page.locator('#heatmap-range').selectOption('90');
+  await page.waitForFunction(() => document.querySelectorAll('#heatmap-grid button').length === 90);
   await page.locator('[data-view="proxy"]').click();
   await page.locator('#proxy-view').waitFor();
   assert.equal(await page.locator('#proxy-base').inputValue(), `http://127.0.0.1:${server.address().port}/v1`);
@@ -184,6 +282,7 @@ try {
   await page.locator('#account-dialog').waitFor({ state: 'hidden' });
   await page.locator('#add-account').click();
   await page.locator('#account-name').fill('Created API account');
+  await page.locator('#account-channel').selectOption('antigravity');
   await page.locator('#account-base').fill('https://api.openai.com/v1');
   await page.locator('#account-key').fill('private-ui-upstream-secret');
   await page.locator('#account-models').fill('model-a, model-b, model-a');
@@ -192,6 +291,23 @@ try {
   assert.deepEqual(calls.find((call) => call.method === 'POST' && call.path === '/api/v1/accounts').body.models, ['model-a', 'model-b']);
   assert.equal((await page.content()).includes('private-ui-upstream-secret'), false);
   const createdCard = page.locator('.account-card').filter({ has: page.getByRole('heading', { name: 'Created API account', exact: true }) });
+  await channels.getByRole('button', { name: 'Antigravity 3' }).click();
+  assert.equal(await page.getByRole('region', { name: 'OAuth 账号 2' }).locator('article').count(), 2);
+  assert.equal(await page.getByRole('region', { name: 'API Key 接入 1' }).locator('article').count(), 1);
+  await screenshot('antigravity-oauth-api');
+  await page.locator('#kind-filter').selectOption('api_key');
+  assert.equal(await page.locator('#accounts-body article').count(), 1);
+  assert.match(await createdCard.textContent(), /OpenAI/);
+  await createdCard.getByRole('button', { name: '改渠道', exact: true }).click();
+  await page.locator('#account-channel').selectOption('');
+  await page.getByRole('button', { name: '保存渠道' }).click();
+  await createdCard.waitFor({ state: 'hidden' });
+  await page.locator('#kind-filter').selectOption('');
+  await channels.getByRole('button', { name: 'OpenAI 1' }).click();
+  await createdCard.waitFor();
+  assert.equal(accounts.find((account) => account.id === 'created').protocol, 'openai');
+  assert.equal(accounts.find((account) => account.id === 'created').base_url, 'https://api.openai.com/v1');
+  await channels.getByRole('button', { name: /^全部渠道/ }).click();
   await createdCard.getByRole('button', { name: '停用', exact: true }).click();
   await createdCard.getByRole('button', { name: '启用', exact: true }).waitFor();
   assert.equal(accounts.find((account) => account.id === 'created').enabled, false);

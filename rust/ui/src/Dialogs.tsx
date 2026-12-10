@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { X } from "lucide-react";
-import type { Account, Api } from "./types";
-import { message } from "./types";
+import type { Account, Api, Channel } from "./types";
+import { channelNames, channelOrder, message } from "./types";
 
 export function Modal({
   id,
@@ -59,7 +59,20 @@ interface Props {
   saved: () => Promise<void>;
 }
 
-export function AccountDialog({ api, close, saved }: Props) {
+function ChannelSelect({ value = "" }: { value?: Channel | "" }) {
+  return (
+    <>
+      <label htmlFor="account-channel">显示渠道</label>
+      <select id="account-channel" name="display_channel" defaultValue={value} aria-describedby="account-channel-hint">
+        <option value="">自动（按 API 协议）</option>
+        {channelOrder.map((channel) => <option key={channel} value={channel}>{channelNames[channel]}</option>)}
+      </select>
+      <p className="hint" id="account-channel-hint">只调整账号分组，不改变 API 协议或上游地址。</p>
+    </>
+  );
+}
+
+export function AccountDialog({ api, close, saved, channel }: Props & { channel?: Channel }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -73,6 +86,7 @@ export function AccountDialog({ api, close, saved }: Props) {
         method: "POST",
         body: JSON.stringify({
           ...values,
+          display_channel: values.display_channel || null,
           models: [
             ...new Set(
               String(values.models)
@@ -102,10 +116,11 @@ export function AccountDialog({ api, close, saved }: Props) {
       canClose={!busy}
     >
       <p className="muted dialog-description">
-        连接原生 API，供中转服务轮询使用。
+        填写上游提供的 API Key，不要填写 OAuth 访问令牌。
       </p>
       <form
         id="account-form"
+        aria-labelledby="dialog-title"
         method="post"
         action="/api/v1/accounts"
         onSubmit={(event) => void submit(event)}
@@ -118,7 +133,8 @@ export function AccountDialog({ api, close, saved }: Props) {
           required
           autoFocus
         />
-        <label htmlFor="account-protocol">协议</label>
+        <ChannelSelect value={channel} />
+        <label htmlFor="account-protocol">API 协议</label>
         <select id="account-protocol" name="protocol">
           <option value="openai">OpenAI</option>
           <option value="anthropic">Anthropic</option>
@@ -167,6 +183,40 @@ export function AccountDialog({ api, close, saved }: Props) {
           <button type="submit" disabled={busy}>
             {busy ? "正在保存…" : "保存账户"}
           </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export function APIKeyChannelDialog({ account, api, close, saved }: Props & { account: Account }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const path = `/accounts/${encodeURIComponent(account.id)}/display-channel`;
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      await api(path, { method: "POST", body: JSON.stringify({ display_channel: data.get("display_channel") || null }) });
+      close();
+      await saved();
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal id="channel-dialog" titleId="channel-dialog-title" title="更改显示渠道" close={close} canClose={!busy}>
+      <p className="dialog-description">{account.name}</p>
+      <form aria-labelledby="channel-dialog-title" method="post" action={`/api/v1${path}`} onSubmit={submit}>
+        <ChannelSelect value={account.display_channel ?? ""} />
+        <p role="alert" className="error">{error}</p>
+        <div className="actions dialog-actions">
+          <button type="button" className="secondary" onClick={close} disabled={busy}>取消</button>
+          <button type="submit" disabled={busy}>{busy ? "正在保存…" : "保存渠道"}</button>
         </div>
       </form>
     </Modal>

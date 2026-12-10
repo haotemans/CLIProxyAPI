@@ -7,3 +7,5 @@ management_key_env = "CPA_MANAGEMENT_KEY"
 proxy_key_env = "CPA_PROXY_KEY"
 vault_key_env = "CPA_VAULT_KEY"
 
+# Optional read-only scan of an existing CLIProxyAPI Go auth-dir on this host.
+# legacy_auth_dir = 'C:\Users\YourName\.cli-proxy-api'

@@ -4,10 +4,7 @@ import {
   Activity,
   ArrowDownToLine,
   ArrowRight,
-  Boxes,
   Check,
-  ChevronRight,
-  CircleHelp,
   Code2,
   Copy,
   KeyRound,
@@ -15,6 +12,7 @@ import {
   LogOut,
   Plus,
   RefreshCw,
+  Route,
   Search,
   Server,
   ShieldCheck,
@@ -22,27 +20,35 @@ import {
   Trash2,
   Zap,
 } from "lucide-react";
-import type { Account, Api, Capabilities, Summary } from "./types";
+import type { Account, Api, AccountKind, Capabilities, Channel, LegacyAccount, LegacyInventory, Summary } from "./types";
 import {
+  accountKindNames,
+  channelNames,
+  channelOrder,
   formatNumber as num,
   isOAuth,
   makeApi,
   message,
   providerNames,
 } from "./types";
-import { AccountDialog, DeleteDialog, ImportDialog } from "./Dialogs";
+import { AccountDialog, APIKeyChannelDialog, DeleteDialog, ImportDialog } from "./Dialogs";
 import { OAuthDialog } from "./OAuthDialog";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 
 type View = "accounts" | "usage" | "proxy";
+const accountChannel = (account: Account): Channel =>
+  isOAuth(account) ? "codex" : (account.display_channel ?? account.protocol);
+const accountKind = (account: Account): AccountKind => isOAuth(account) ? "oauth" : "api_key";
+const legacyKind = (account: LegacyAccount): AccountKind => account.kind ?? "unknown";
+const kinds = Object.keys(accountKindNames) as AccountKind[];
 const emptySummary: Summary = {
   rows: [],
   totals: { requests: 0, total_tokens: null, unmetered_requests: 0 },
 };
-const titles: Record<View, [string, string]> = {
-  accounts: ["账户管理", "所有 AI 账户，一个清晰的工作空间。"],
-  usage: ["用量统计", "了解每一次调用，让使用心中有数。"],
-  proxy: ["API 中转", "一个入口，连接你的模型与应用。"],
+const titles: Record<View, string> = {
+  accounts: "账户管理",
+  usage: "用量统计",
+  proxy: "API 中转",
 };
 
 export function App() {
@@ -76,50 +82,24 @@ export function App() {
           api={api}
           logout={() => {
             setKey("");
-            document.title = "登录 · CPA 账户中心";
+            document.title = "登录 · RouteDeck";
           }}
         />
       ) : (
         <main id="content" className="login-page" tabIndex={-1}>
           <div className="login-brand">
             <Logo />
-            <span>ACCOUNT CENTER</span>
+            <span>RouteDeck</span>
+
           </div>
-          <section className="login-intro">
-            <span className="eyebrow">LESS SWITCHING. MORE CREATING.</span>
-            <h1>
-              你的 AI 账户，
-              <br />
-              从此井然有序。
-            </h1>
-            <p>
-              连接账户、掌握额度、统一中转。
-              <br />
-              把时间留给真正重要的事。
-            </p>
-            <div className="login-providers" aria-hidden="true">
-              <span className="provider-icon openai">O</span>
-              <span className="provider-icon anthropic">A</span>
-              <span className="provider-icon gemini">G</span>
-              <span className="provider-icon codex">
-                <Code2 />
-              </span>
-            </div>
-            <div className="login-features">
-              <span>
-                <ShieldCheck /> 凭据加密存储
-              </span>
-              <span>
-                <Boxes /> Web 与桌面共用
-              </span>
-            </div>
-          </section>
+          <div className="login-intro" aria-hidden="true">
+            <RouteSignal />
+          </div>
           <section className="login-card">
             <div className="login-symbol">
               <KeyRound />
             </div>
-            <h2>欢迎回来</h2>
-            <p className="muted">连接你的账户管理服务，继续工作。</p>
+            <h1>登录工作台</h1>
             <form
               id="login-form"
               method="post"
@@ -142,13 +122,12 @@ export function App() {
               </button>
             </form>
             <p id="key-hint" className="hint">
-              <ShieldCheck /> 密钥仅保存在此页面内存，退出或刷新即清除。
+              <ShieldCheck /> 退出或刷新后清除密钥。
             </p>
             <p role="alert" className="error">
               {error}
             </p>
           </section>
-          <footer className="login-footer">CPA · 让每个账户各尽其用</footer>
         </main>
       )}
     </>
@@ -157,9 +136,27 @@ export function App() {
 
 function Logo() {
   return (
-    <span className="logo">
-      <Boxes size={21} strokeWidth={1.8} />
+    <span className="logo" aria-hidden="true">
+      <Route size={22} strokeWidth={2} />
     </span>
+  );
+}
+
+function RouteSignal() {
+  return (
+    <svg className="route-signal" aria-hidden="true" viewBox="0 0 340 120" fill="none">
+      <path className="signal-grid" d="M20 20H320 M20 60H320 M20 100H320 M32 8V112 M101 8V112 M170 8V112 M239 8V112 M308 8V112" />
+      <path className="signal-branch" d="M32 20H98L136 60H170 M32 100H98L136 60 M170 60H204L242 20H308 M204 60L242 100H308" />
+      <path className="signal-main" d="M32 60H308" />
+      <g className="signal-nodes">
+        <circle cx="32" cy="20" r="4" /><circle cx="32" cy="100" r="4" />
+        <circle cx="308" cy="20" r="4" /><circle cx="308" cy="100" r="4" />
+        <circle cx="32" cy="60" r="5" /><circle cx="308" cy="60" r="5" />
+      </g>
+      <circle className="signal-halo" cx="170" cy="60" r="19" />
+      <rect className="signal-hub" x="160" y="50" width="20" height="20" rx="5" />
+      <path className="signal-arrow" d="M167 60h6m-2-2 2 2-2 2" />
+    </svg>
   );
 }
 
@@ -169,11 +166,14 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   const [capabilities, setCapabilities] = useState<Capabilities>();
   const [view, setView] = useState<View>("accounts");
   const [query, setQuery] = useState("");
-  const [protocol, setProtocol] = useState("");
+  const [channel, setChannel] = useState<Channel | "all">("all");
+  const [inventory, setInventory] = useState<LegacyInventory>();
+  const [inventoryUnavailable, setInventoryUnavailable] = useState(false);
   const [state, setState] = useState("");
+  const [kind, setKind] = useState("");
+  const [editingChannel, setEditingChannel] = useState<Account>();
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState("");
-  const [updated, setUpdated] = useState<Date>();
   const [dialog, setDialog] = useState<"add" | "import" | "oauth" | null>(null);
   const [target, setTarget] = useState<Account>();
   const [deleting, setDeleting] = useState<Account>();
@@ -188,6 +188,18 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
       from: String(start.getTime()),
       to: String(Date.now()),
     });
+    void api<LegacyInventory>("/accounts/legacy-inventory").then(
+      (value) => {
+        if (request.current !== version) return;
+        setInventory(value);
+        setInventoryUnavailable(false);
+      },
+      () => {
+        if (request.current !== version) return;
+        setInventory(undefined);
+        setInventoryUnavailable(true);
+      },
+    );
     try {
       const [list, summary, supported] = await Promise.all([
         api<{ accounts: Account[] }>("/accounts"),
@@ -198,7 +210,6 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
       setAccounts(list.accounts);
       setToday(summary);
       setCapabilities(supported);
-      setUpdated(new Date());
       setNotice("数据已更新");
       setRevision((value) => value + 1);
     } finally {
@@ -212,23 +223,45 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
     };
   }, [refresh]);
   useEffect(() => {
-    document.title = `${titles[view][0]} · CPA 账户中心`;
+    document.title = `${titles[view]} · RouteDeck`;
   }, [view]);
-  const visible = accounts.filter(
-    (account) =>
-      (!protocol || account.protocol === protocol) &&
-      (!state || account.enabled === (state === "enabled")) &&
-      [
-        account.name,
-        account.note,
-        account.codex?.email ?? "",
-        ...account.models,
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.toLowerCase()),
-  );
-  const enabled = accounts.filter((account) => account.enabled).length;
+  const legacy = inventory?.accounts ?? [];
+  const totalAccounts = accounts.length + legacy.length;
+  const needle = query.trim().toLowerCase();
+  const stateMatches = (enabled: boolean) => !state || enabled === (state === "enabled");
+  const groups = channelOrder.map((id) => {
+    const native = accounts.filter((account) => accountChannel(account) === id);
+    const readOnly = legacy.filter((account) => account.provider === id);
+    return {
+      id,
+      total: native.length + readOnly.length,
+      kinds: kinds.map((kind) => ({
+        kind,
+        total: native.filter((account) => accountKind(account) === kind).length
+          + readOnly.filter((account) => legacyKind(account) === kind).length,
+      })),
+      native: native.filter((account) =>
+        (!kind || accountKind(account) === kind) && stateMatches(account.enabled) &&
+        [account.name, account.note, account.codex?.email ?? "", ...account.models]
+          .some((text) => text.toLowerCase().includes(needle)),
+      ),
+      readOnly: readOnly.filter((account) =>
+        (!kind || legacyKind(account) === kind) && stateMatches(account.enabled) &&
+        [account.name, account.email ?? ""].some((text) => text.toLowerCase().includes(needle)),
+      ),
+    };
+  });
+  const activeGroups = groups.filter((group) => channel === "all" || channel === group.id);
+  const visibleCount = activeGroups.reduce((sum, group) => sum + group.native.length + group.readOnly.length, 0);
+  const groupTotal = activeGroups.reduce((sum, group) => sum + group.total, 0);
+  const inventoryNote = inventoryUnavailable
+    ? "无法读取已有 CLIProxyAPI 账号。请检查旧账号目录配置后刷新。"
+    : !inventory?.configured
+      ? "尚未连接已有 CLIProxyAPI 账号目录。在 RouteDeck 配置 legacy_auth_dir 后重启，即可查看。"
+      : inventory.skipped
+        ? `有 ${inventory.skipped} 个文件无法读取或识别，未计入渠道数量。`
+        : "";
+  const enabled = [...accounts, ...legacy].filter((account) => account.enabled).length;
   const routable = accounts.filter(
     (account) => account.enabled && !isOAuth(account),
   ).length;
@@ -244,19 +277,8 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
       <aside className="sidebar">
         <a className="brand" href="/">
           <Logo />
-          <span>
-            CPA<span className="brand-sub">Account Center</span>
-          </span>
-          <span className="version-label">BETA</span>
+          <span>RouteDeck</span>
         </a>
-        <div className="workspace-badge">
-          <span className="workspace-avatar">W</span>
-          <span>
-            我的工作空间<small>Personal workspace</small>
-          </span>
-          <ShieldCheck size={16} />
-        </div>
-        <p className="nav-label">工作空间</p>
         <nav aria-label="工作台导航">
           {(
             [
@@ -275,53 +297,23 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
               <item.icon size={19} />
               <span>{item.name}</span>
               {item.id === "accounts" && (
-                <span className="nav-count">{accounts.length}</span>
+                <span className="nav-count">{totalAccounts}</span>
               )}
             </button>
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="privacy-card">
-            <ShieldCheck />
-            <strong>私有部署，安心使用</strong>
-            <p>
-              凭据加密留在你的服务中，
-              <br />
-              账户信息始终由你掌握。
-            </p>
-          </div>
           <button id="logout" type="button" className="ghost" onClick={logout}>
             <LogOut size={17} />
-            退出工作台
+            退出
           </button>
-          <span className="sidebar-foot">CPA ACCOUNT CENTER</span>
         </div>
       </aside>
       <main id="content" tabIndex={-1} className="main-content">
-        <header className="topbar">
-          <span>
-            工作空间
-            <ChevronRight size={14} />
-            <strong>{titles[view][0]}</strong>
-          </span>
-          <span className="connection-state">
-            <i />
-            管理会话已连接
-          </span>
-        </header>
         <div className="page-content">
-          <div className="page-heading">
-            <div>
-              <span className="eyebrow">WORKSPACE / {view.toUpperCase()}</span>
-              <h1 id="page-title">{titles[view][0]}</h1>
-              <p className="muted">{titles[view][1]}</p>
-            </div>
+          <div className="page-heading deck-hero">
+            <h1 id="page-title">{titles[view]}</h1>
             <div className="heading-actions">
-              <span className="updated">
-                {updated
-                  ? `更新于 ${updated.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`
-                  : "等待数据"}
-              </span>
               <button
                 id="refresh"
                 className="secondary"
@@ -337,11 +329,11 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
               </button>
             </div>
           </div>
-          <section className="metrics" aria-label="今日概览">
+          {view !== "usage" && <section className="metrics" aria-label="今日概览">
             <Metric
               icon={<LayoutGrid />}
               label="全部账户"
-              value={accounts.length}
+              value={totalAccounts}
               id="account-count"
               detail={`${enabled} 个已启用`}
             />
@@ -349,30 +341,27 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
               icon={<Zap />}
               label="今日请求"
               value={today.totals.requests}
-              detail="今日经此服务的调用"
             />
             <Metric
               icon={<Activity />}
               label="今日 Token"
               value={today.totals.total_tokens}
-              detail={`${today.totals.unmetered_requests} 个请求用量未知`}
+              detail={today.totals.unmetered_requests ? `${today.totals.unmetered_requests} 次未计量` : undefined}
             />
             <Metric
               icon={<Server />}
               label="可中转账户"
               value={routable}
-              detail="已启用的 API Key 账户"
             />
-          </section>
+          </section>}
           {view === "accounts" && (
-            <section id="accounts-view">
+            <section id="accounts-view" className="account-deck" aria-labelledby="accounts-heading">
               <div className="section-heading">
                 <div>
-                  <h2>
+                  <h2 id="accounts-heading">
                     你的账户
-                    <span className="count-label">{accounts.length}</span>
+                    <span className="count-label">{totalAccounts}</span>
                   </h2>
-                  <p className="muted">订阅与 API Key，统一收纳在这里。</p>
                 </div>
                 <div className="actions">
                   <button
@@ -385,17 +374,26 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                   </button>
                   <button
                     id="add-account"
-                    className="secondary"
                     onClick={() => setDialog("add")}
                   >
                     <KeyRound size={16} />
                     添加 API Key
                   </button>
-                  <button id="login-codex" onClick={() => openOAuth()}>
+                  <button id="login-codex" className="secondary" onClick={() => openOAuth()}>
                     <Plus size={17} />
                     登录 Codex
                   </button>
                 </div>
+              </div>
+              <div className="channel-strip" role="group" aria-label="按渠道查看账号">
+                <button type="button" className="secondary" aria-pressed={channel === "all"} onClick={() => setChannel("all")}>
+                  全部渠道 <span>{totalAccounts}</span>
+                </button>
+                {groups.map(({ id, total }) => (
+                  <button key={id} type="button" className="secondary" aria-pressed={channel === id} onClick={() => setChannel(id)}>
+                    {channelNames[id]} <span>{id === "antigravity" && !inventory?.configured && !total ? "未连接" : total}</span>
+                  </button>
+                ))}
               </div>
               <search className="filters">
                 <div className="search-field">
@@ -413,19 +411,6 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                   />
                 </div>
                 <div className="filter-field">
-                  <label htmlFor="protocol-filter">协议</label>
-                  <select
-                    id="protocol-filter"
-                    value={protocol}
-                    onChange={(event) => setProtocol(event.target.value)}
-                  >
-                    <option value="">全部协议</option>
-                    <option value="openai">OpenAI</option>
-                    <option value="anthropic">Claude</option>
-                    <option value="gemini">Gemini</option>
-                  </select>
-                </div>
-                <div className="filter-field">
                   <label htmlFor="state-filter">状态</label>
                   <select
                     id="state-filter"
@@ -437,40 +422,64 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                     <option value="disabled">已停用</option>
                   </select>
                 </div>
-                <span className="result-count">
-                  显示 {visible.length} / {accounts.length} 个
+                <div className="filter-field">
+                  <label htmlFor="kind-filter">接入方式</label>
+                  <select id="kind-filter" value={kind} onChange={(event) => setKind(event.target.value)}>
+                    <option value="">全部方式</option>
+                    {kinds.map((kind) => <option key={kind} value={kind}>{accountKindNames[kind]}</option>)}
+                  </select>
+                </div>
+                <span className="result-count" role="status">
+                  {channel === "antigravity" && !inventory?.configured && !groupTotal
+                    ? "账号数量未读取"
+                    : `显示 ${visibleCount} / ${groupTotal} 个`}
                 </span>
               </search>
-              <div id="accounts-body" className="account-grid">
-                {visible.map((account) => (
-                  <AccountCard
-                    key={account.id}
-                    account={account}
-                    api={api}
-                    refresh={refresh}
-                    notify={setNotice}
-                    authorize={openOAuth}
-                    remove={setDeleting}
-                  />
+              {inventoryNote && (channel === "antigravity" || inventory?.configured || inventoryUnavailable) && (
+                <p className="channel-inventory-note">{inventoryNote}</p>
+              )}
+              <div id="accounts-body" className="channel-results" data-channel={channel}>
+                {activeGroups.filter((group) => group.native.length || group.readOnly.length).map((group) => (
+                  <section key={group.id} aria-labelledby={`channel-${group.id}`}>
+                    <h3 id={`channel-${group.id}`} className="channel-heading">
+                      {channelNames[group.id]} <span className="count-label">{group.total} 个账户</span>
+                    </h3>
+                    {group.kinds.map(({ kind, total }) => {
+                      const native = group.native.filter((account) => accountKind(account) === kind);
+                      const readOnly = group.readOnly.filter((account) => legacyKind(account) === kind);
+                      if (!native.length && !readOnly.length) return null;
+                      return (
+                        <section className="credential-section" key={kind} aria-labelledby={`channel-${group.id}-${kind}`}>
+                          <h4 id={`channel-${group.id}-${kind}`}>{accountKindNames[kind]} <span className="count-label">{total}</span></h4>
+                          <div className="account-grid">
+                            {native.map((account) => (
+                              <AccountCard
+                                key={account.id}
+                                account={account}
+                                api={api}
+                                refresh={refresh}
+                                notify={setNotice}
+                                authorize={openOAuth}
+                                editChannel={setEditingChannel}
+                                remove={setDeleting}
+                              />
+                            ))}
+                            {readOnly.map((account, index) => (
+                              <LegacyAccountCard key={`${account.name}-${index}`} account={account} />
+                            ))}
+                          </div>
+                        </section>
+                      );
+                    })}
+                  </section>
                 ))}
               </div>
-              {!visible.length && (
+              {!visibleCount && (channel !== "antigravity" || inventory?.configured || groupTotal > 0) && (
                 <div id="account-empty" className="empty">
                   <LayoutGrid />
-                  <h3>
-                    {accounts.length ? "没有找到匹配账户" : "从第一个账户开始"}
-                  </h3>
-                  <p>
-                    {accounts.length
-                      ? "试试其他搜索词或筛选条件。"
-                      : "添加 API Key 进行中转，或登录 Codex 管理订阅。"}
-                  </p>
+                  <h3>{groupTotal ? "没有找到匹配账户" : "此处暂无可显示的账户"}</h3>
                 </div>
               )}
-              <p className="section-note">
-                <CircleHelp size={15} />
-                订阅额度仅在你主动查询时更新；登录和浏览页面不会发送推理请求。
-              </p>
             </section>
           )}
           {view === "usage" && (
@@ -484,14 +493,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
           {view === "proxy" && (
             <ProxyView capabilities={capabilities} accounts={routable} />
           )}
-          <footer className="page-footer">
-            <span>
-              <ShieldCheck size={14} />
-              凭据加密存储 · 历史用量独立保留
-            </span>
-            <span>CPA 账户中心</span>
-          </footer>
-          <p id="status" role="status" className="status-message">
+          <p id="status" role="status" className={notice === "数据已更新" || !notice ? "visually-hidden" : "status-message"}>
             {notice}
           </p>
         </div>
@@ -499,9 +501,13 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
       {dialog === "add" && (
         <AccountDialog
           api={api}
+          channel={channel === "all" ? undefined : channel}
           close={() => setDialog(null)}
           saved={onSaved}
         />
+      )}
+      {editingChannel && (
+        <APIKeyChannelDialog api={api} account={editingChannel} close={() => setEditingChannel(undefined)} saved={onSaved} />
       )}
       {dialog === "import" && (
         <ImportDialog api={api} close={() => setDialog(null)} saved={onSaved} />
@@ -536,7 +542,7 @@ function Metric({
   icon: ReactNode;
   label: string;
   value: number | null;
-  detail: string;
+  detail?: string;
   id?: string;
 }) {
   return (
@@ -544,7 +550,23 @@ function Metric({
       <span className="metric-icon">{icon}</span>
       <p>{label}</p>
       <strong id={id}>{num(value)}</strong>
-      <small>{detail}</small>
+      {detail && <small>{detail}</small>}
+    </article>
+  );
+}
+
+function LegacyAccountCard({ account }: { account: LegacyAccount }) {
+  return (
+    <article className="account-card inherited-account">
+      <div className="card-top">
+        <span className="provider-icon" aria-hidden="true"><Sparkles size={20} /></span>
+        <span className={`pill ${account.enabled ? "" : "off"}`}>
+          <i />{account.enabled ? "已启用" : "已停用"}
+        </span>
+      </div>
+      <h3>{account.email ?? account.name}</h3>
+      <p className="account-subtitle">{accountKindNames[legacyKind(account)]} <span title="来自原 CLIProxyAPI，不参与 RouteDeck 中转">只读</span></p>
+
     </article>
   );
 }
@@ -555,6 +577,7 @@ function AccountCard({
   refresh,
   notify,
   authorize,
+  editChannel,
   remove,
 }: {
   account: Account;
@@ -562,6 +585,7 @@ function AccountCard({
   refresh: () => Promise<void>;
   notify: (value: string) => void;
   authorize: (account: Account) => void;
+  editChannel: (account: Account) => void;
   remove: (account: Account) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -609,9 +633,7 @@ function AccountCard({
           {oauth ? (account.codex?.plan_type ?? "套餐未知") : "API Key"}
         </span>
       </p>
-      <p className="account-note">
-        {account.note || (oauth ? "Codex 订阅账户" : "用于同协议原生 API 转发")}
-      </p>
+      {account.note && <p className="account-note">{account.note}</p>}
       <div className="card-body">
         {oauth ? (
           <QuotaDisplay account={account} />
@@ -644,6 +666,11 @@ function AccountCard({
         )}
       </div>
       <div className="card-actions">
+        {!oauth && (
+          <button className="ghost" type="button" disabled={busy} onClick={() => editChannel(account)}>
+            改渠道
+          </button>
+        )}
         {oauth && (
           <>
             <button
@@ -811,7 +838,6 @@ function UsageView({
       <div className="section-heading">
         <div>
           <h2>用量明细</h2>
-          <p className="muted">按账户、模型或协议了解使用情况。</p>
         </div>
         <div className="actions">
           <label htmlFor="range">范围</label>
@@ -837,9 +863,6 @@ function UsageView({
           </select>
         </div>
       </div>
-      <p className="section-note">
-        仅统计此服务记录的调用；缺失用量保持未知，费用尚未接入。
-      </p>
       <div
         className="table-scroll"
         tabIndex={0}
@@ -893,8 +916,7 @@ function UsageView({
         !rows.length && (
           <div className="empty" id="usage-empty">
             <Activity />
-            <h3>这里还很安静</h3>
-            <p>经此服务调用模型后，用量记录会显示在这里。</p>
+            <h3>暂无用量记录</h3>
           </div>
         )
       )}
@@ -931,9 +953,7 @@ function ProxyView({
           <Server />
         </div>
         <div>
-          <span className="eyebrow">LOCAL API GATEWAY</span>
-          <h2>一个入口，连接所有应用。</h2>
-          <p>已启用的 API Key 账户参与轮询；同协议转发与流式响应保持可用。</p>
+          <h2>中转状态</h2>
         </div>
         <span className="pill">
           <i />
@@ -945,7 +965,6 @@ function ProxyView({
           <div className="section-heading">
             <div>
               <h2>客户端接入</h2>
-              <p className="muted">将下面的地址填入兼容客户端。</p>
             </div>
             <KeyRound size={20} />
           </div>
@@ -972,8 +991,7 @@ function ProxyView({
             <div className="info-note">
               <ShieldCheck size={20} />
               <p>
-                使用服务配置中的 <code>CPA_PROXY_KEY</code> 作为客户端 API
-                Key。管理密钥仅用于账户管理，两者不能混用。
+                客户端用 <code>CPA_PROXY_KEY</code>，不要填管理密钥。
               </p>
             </div>
             <label htmlFor="proxy-example">请求示例</label>
@@ -990,7 +1008,6 @@ function ProxyView({
           <div className="section-heading">
             <div>
               <h2>中转能力</h2>
-              <p className="muted">由当前 Rust 服务声明的能力。</p>
             </div>
             <Activity size={20} />
           </div>

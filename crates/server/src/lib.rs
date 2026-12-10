@@ -1,10 +1,14 @@
 pub mod codex;
 mod error;
+mod legacy_accounts;
 pub mod oauth;
 mod proxy;
 mod stream;
 
-use std::sync::{atomic::AtomicUsize, Arc};
+use std::{
+    path::PathBuf,
+    sync::{atomic::AtomicUsize, Arc},
+};
 
 use anyhow::{ensure, Result};
 use axum::{
@@ -16,7 +20,7 @@ use axum::{
     Json, Router,
 };
 use cpa_core::{
-    accounts::{Accounts, NewAccount},
+    accounts::{Accounts, DisplayChannel, NewAccount},
     config::Config,
     database::Database,
     usage::{Usage, UsageQuery},
@@ -40,6 +44,7 @@ pub struct AppState {
     management_hash: [u8; 32],
     proxy_hash: [u8; 32],
     sequence: Arc<AtomicUsize>,
+    legacy_auth_dir: Option<PathBuf>,
 }
 
 impl AppState {
@@ -57,7 +62,9 @@ impl AppState {
         );
         let database = Database::open(&config.database).await?;
         let vault = Vault::from_base64(&vault_key)?;
-        Self::new(database, vault, &management_key, &proxy_key)
+        let mut state = Self::new(database, vault, &management_key, &proxy_key)?;
+        state.legacy_auth_dir = config.legacy_auth_dir.clone();
+        Ok(state)
     }
 
     pub fn new(
@@ -83,6 +90,7 @@ impl AppState {
             management_hash: Sha256::digest(management_key.as_bytes()).into(),
             proxy_hash: Sha256::digest(proxy_key.as_bytes()).into(),
             sequence: Arc::new(AtomicUsize::new(0)),
+            legacy_auth_dir: None,
         })
     }
 }
@@ -122,7 +130,9 @@ async fn proxy_auth(State(state): State<AppState>, request: Request, next: Next)
 pub fn router(state: AppState) -> Router {
     let management = Router::new()
         .route("/accounts", get(list_accounts).post(create_account))
+        .route("/accounts/legacy-inventory", get(list_legacy_accounts))
         .route("/accounts/import/codex", post(codex::import_account))
+        .route("/accounts/{id}/display-channel", post(set_display_channel))
         .route("/accounts/{id}/refresh", post(codex::refresh_account))
         .route("/accounts/{id}/quota", post(codex::fetch_quota))
         .route("/oauth/codex", post(oauth::start_login))
@@ -204,6 +214,26 @@ async fn response_headers(request: Request, next: Next) -> Response {
     response
 }
 
+async fn list_legacy_accounts(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let Some(dir) = state.legacy_auth_dir else {
+        return Ok(Json(json!({"configured":false,"accounts":[],"skipped":0})));
+    };
+    let (accounts, skipped) = tokio::task::spawn_blocking(move || legacy_accounts::scan(&dir))
+        .await
+        .map_err(|_| legacy_inventory_unavailable())?
+        .map_err(|_| legacy_inventory_unavailable())?;
+    Ok(Json(
+        json!({"configured":true,"accounts":accounts,"skipped":skipped}),
+    ))
+}
+
+fn legacy_inventory_unavailable() -> ApiError {
+    ApiError(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "legacy account inventory unavailable",
+    )
+}
+
 async fn list_accounts(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     Ok(Json(
         json!({"accounts":state.accounts.list().await.map_err(ApiError::internal)?}),
@@ -251,6 +281,27 @@ async fn set_enabled(
         .await
         .map_err(ApiError::internal)?
         .ok_or(ApiError(StatusCode::NOT_FOUND, "account not found"))?;
+    Ok(Json(json!(account)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DisplayChannelInput {
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    display_channel: Option<DisplayChannel>,
+}
+
+async fn set_display_channel(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(input): Json<DisplayChannelInput>,
+) -> Result<Json<Value>, ApiError> {
+    let account = state
+        .accounts
+        .set_api_key_display_channel(id, input.display_channel)
+        .await
+        .map_err(ApiError::internal)?
+        .ok_or(ApiError(StatusCode::NOT_FOUND, "API-key account not found"))?;
     Ok(Json(json!(account)))
 }
 

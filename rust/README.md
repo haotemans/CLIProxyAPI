@@ -41,6 +41,22 @@ No local Rust compiler installation is required for this workflow.
 be imported as API keys. Unsupported legacy routes return 404; no success-shaped
 placeholders are provided.
 
+## Channel account inventory
+
+The account page groups entries by display channel, then separates OAuth
+accounts, API keys, and unclassified legacy entries. In the API Key dialog,
+choose a display channel independently of the wire protocol, or choose Automatic
+to keep grouping by protocol. A managed API key can be moved between display
+channels without touching its key, upstream URL, protocol, or routing rules. To include existing
+Antigravity, Claude, or Gemini credentials from a CLIProxyAPI Go installation,
+set `legacy_auth_dir` to its existing local `auth-dir` in RouteDeck's TOML and
+restart RouteDeck. If they run on different machines, use a trusted read-only
+mount on the RouteDeck host. This is a metadata-only view of top-level JSON
+credential files: it does not import tokens, change those files, enable a
+provider's OAuth support, or add them to the Rust routing pool. Counts include
+enabled and disabled rows. Codex legacy files are excluded from this view;
+use the existing Codex import to manage those accounts in RouteDeck.
+
 ## Build in GitHub Actions
 
 The shared frontend uses React 19, TypeScript, and Vite with Lucide icons. React
@@ -70,6 +86,14 @@ Subsequent commands use `--locked`.
 If formatting fails, download `rust-format-patch`, apply the patch, and rerun CI.
 Artifacts are build outputs, not signed installers. Do not treat a workflow file
 as evidence that a build has actually passed.
+
+## Usage heatmap
+
+The contribution-calendar-style heatmap covers 365 or 90 UTC days and colors cells using the existing daily summary's
+`total_tokens` field, never the request count. It uses fixed Token intervals.
+Days with no requests show zero; days with no recorded Token counts are
+unknown. On partially metered days it shows the known subtotal and marks it
+as incomplete. No billing estimate or provider quota is inferred.
 
 ## Configuration and startup
 

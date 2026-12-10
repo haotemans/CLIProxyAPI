@@ -1,3 +1,18 @@
+export const channelNames = {
+  antigravity: "Antigravity",
+  codex: "Codex",
+  openai: "OpenAI",
+  anthropic: "Claude",
+  gemini: "Gemini",
+};
+export type Channel = keyof typeof channelNames;
+export const channelOrder = Object.keys(channelNames) as Channel[];
+export type AccountKind = "oauth" | "api_key" | "unknown";
+export const accountKindNames: Record<AccountKind, string> = {
+  oauth: "OAuth 账号",
+  api_key: "API Key 接入",
+  unknown: "待确认接入方式",
+};
 export type Protocol = "openai" | "anthropic" | "gemini";
 export interface QuotaWindow {
   used_percent: number | null;
@@ -21,6 +36,7 @@ export interface Account {
   name: string;
   note: string;
   protocol: Protocol;
+  display_channel?: Channel | null;
   base_url: string;
   models: string[];
   enabled: boolean;
@@ -28,12 +44,25 @@ export interface Account {
   codex?: { email?: string; plan_type?: string; expires_at?: number | null };
   quota?: Quota;
 }
+export interface LegacyAccount {
+  provider: "antigravity" | "anthropic" | "gemini";
+  kind?: AccountKind;
+  name: string;
+  email?: string | null;
+  enabled: boolean;
+}
+export interface LegacyInventory {
+  configured: boolean;
+  accounts: LegacyAccount[];
+  skipped: number;
+}
 export interface Bucket {
   key: string;
   requests: number;
   successes: number;
   input_tokens: number | null;
   output_tokens: number | null;
+  total_tokens: number | null;
   unmetered_requests: number;
 }
 export interface Summary {

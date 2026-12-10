@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "CPA Account Center",
+  "productName": "RouteDeck",
   "version": "0.1.0",
   "identifier": "io.cliproxy.account-center",
   "build": {

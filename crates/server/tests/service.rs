@@ -88,6 +88,74 @@ async fn decode(response: axum::response::Response) -> Value {
 }
 
 #[tokio::test]
+async fn unconfigured_inventory_is_not_an_account_and_requires_management_key() {
+    let app = router(state().await);
+    let path = "/api/v1/accounts/legacy-inventory";
+    let unauthorized = app
+        .clone()
+        .oneshot(request("GET", path, Some(PROXY), Value::Null))
+        .await
+        .unwrap();
+    assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
+    let response = app
+        .clone()
+        .oneshot(request("GET", path, Some(MANAGEMENT), Value::Null))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        decode(response).await,
+        json!({"configured":false,"accounts":[],"skipped":0})
+    );
+    let mutation = app
+        .oneshot(request("PATCH", path, Some(MANAGEMENT), Value::Null))
+        .await
+        .unwrap();
+    assert_eq!(mutation.status(), StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn api_key_channel_changes_metadata_without_altering_routing_fields() {
+    let state = state().await;
+    let app = router(state.clone());
+    let response = app
+        .clone()
+        .oneshot(request(
+            "POST",
+            "/api/v1/accounts",
+            Some(MANAGEMENT),
+            json!({"name":"A","protocol":"openai","base_url":"https://example.com/v1",
+                "models":["model-a"],"api_key":"example-api-test","display_channel":"antigravity"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let account = decode(response).await;
+    assert_eq!(account["display_channel"], "antigravity");
+    assert_eq!(account["credential_kind"], "api_key");
+    assert!(account.get("api_key").is_none());
+    let id = account["id"].as_str().unwrap();
+    let path = format!("/api/v1/accounts/{id}/display-channel");
+    let changed = app
+        .oneshot(request(
+            "POST",
+            &path,
+            Some(MANAGEMENT),
+            json!({"display_channel":null}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(changed.status(), StatusCode::OK);
+    let cleared = decode(changed).await;
+    assert!(cleared.get("display_channel").is_none());
+    for field in ["protocol", "base_url", "models", "enabled", "credential_kind"] {
+        assert_eq!(cleared[field], account[field]);
+    }
+    let key = state.accounts.secret(id.to_owned()).await.unwrap();
+    assert_eq!(&**key, "example-api-test");
+}
+
+#[tokio::test]
 async fn management_and_proxy_credentials_cannot_cross_boundaries() {
     let app = router(state().await);
     for (path, key, expected) in [

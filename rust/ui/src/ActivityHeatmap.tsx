@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { CalendarDays, Flame, RefreshCw, TrendingUp } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import type { Api, Summary } from "./types";
 import { formatNumber as num, message } from "./types";
 
 const DAY = 86400000;
-const DAYS = 90;
+type Range = 90 | 365;
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 const keyFor = (timestamp: number) =>
   new Date(timestamp).toISOString().slice(0, 10);
@@ -21,13 +21,31 @@ interface CalendarDay {
   timestamp: number;
   key: string;
   requests: number;
+  tokens: number | null;
+  unmetered: number;
 }
 interface ActivityData {
   days: CalendarDay[];
   start: number;
-  peak: number;
-  total: number;
-  active: number;
+  total: number | null;
+  unmetered: number;
+  requests: number;
+}
+
+const intensity = (tokens: number | null) => {
+  if (tokens === null) return "unknown";
+  if (tokens === 0) return 0;
+  if (tokens < 1000) return 1;
+  if (tokens < 10000) return 2;
+  if (tokens < 100000) return 3;
+  return 4;
+};
+
+const bins = ["0", "1–999", "1千–<1万", "1万–<10万", "≥10万"];
+
+function tokenLabel(day: CalendarDay) {
+  if (day.tokens === null) return "Token 未知";
+  return `${day.unmetered ? "至少 " : ""}${num(day.tokens)} Token`;
 }
 
 export function ActivityHeatmap({
@@ -37,17 +55,19 @@ export function ActivityHeatmap({
   api: Api;
   revision: number;
 }) {
+  const [range, setRange] = useState<Range>(365);
   const [data, setData] = useState<ActivityData>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
-  const [selected, setSelected] = useState(DAYS - 1);
+  const [selected, setSelected] = useState(364);
   const [hovered, setHovered] = useState<number>();
+  const scroll = useRef<HTMLDivElement>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     const controller = new AbortController();
     const now = Date.now();
-    const start = Math.floor(now / DAY) * DAY - (DAYS - 1) * DAY;
+    const start = Math.floor(now / DAY) * DAY - (range - 1) * DAY;
     const query = new URLSearchParams({
       from: String(start),
       to: String(now),
@@ -64,39 +84,63 @@ export function ActivityHeatmap({
             (row) =>
               !/^\d{4}-\d{2}-\d{2}$/.test(row.key) ||
               !Number.isSafeInteger(row.requests) ||
-              row.requests < 0,
+              row.requests < 0 ||
+              (row.total_tokens != null &&
+                (!Number.isSafeInteger(row.total_tokens) || row.total_tokens < 0)) ||
+              !Number.isSafeInteger(row.unmetered_requests) ||
+              row.unmetered_requests < 0 ||
+              row.unmetered_requests > row.requests ||
+              (row.requests > row.unmetered_requests && row.total_tokens == null),
           )
         )
-          throw new Error("每日调用数据格式无效。");
-        const counts = new Map(
-          summary.rows.map((row) => [row.key, row.requests]),
-        );
-        const days = Array.from({ length: DAYS }, (_, index) => {
+          throw new Error("每日 Token 数据格式无效。");
+        const rows = new Map(summary.rows.map((row) => [row.key, row]));
+        const days = Array.from({ length: range }, (_, index): CalendarDay => {
           const timestamp = start + index * DAY;
           const key = keyFor(timestamp);
-          return { timestamp, key, requests: counts.get(key) ?? 0 };
+          const row = rows.get(key);
+          const requests = row?.requests ?? 0;
+          const unmetered = row?.unmetered_requests ?? 0;
+          return {
+            timestamp,
+            key,
+            requests,
+            unmetered,
+            tokens: !requests ? 0 : unmetered === requests ? null : (row?.total_tokens ?? null),
+          };
         });
+        const measured = days.flatMap((day) =>
+          day.requests > day.unmetered && day.tokens !== null ? [day.tokens] : [],
+        );
+        const requests = days.reduce((sum, day) => sum + day.requests, 0);
+        const unmetered = days.reduce((sum, day) => sum + day.unmetered, 0);
         setData({
           days,
           start,
-          peak: Math.max(...days.map((day) => day.requests)),
-          total: days.reduce((sum, day) => sum + day.requests, 0),
-          active: days.filter((day) => day.requests > 0).length,
+          requests,
+          unmetered,
+          total: measured.length ? measured.reduce((sum, tokens) => sum + tokens, 0) : requests ? null : 0,
         });
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setError(message(error));
       });
     return () => controller.abort();
-  }, [api, revision, retry]);
+  }, [api, revision, retry, range]);
+
+  useEffect(() => {
+    if (!data || !scroll.current) return;
+    scroll.current.scrollLeft = scroll.current.scrollWidth;
+  }, [data]);
 
   const weeks = useMemo(() => {
     if (!data) return [];
     const offset = (new Date(data.start).getUTCDay() + 6) % 7;
-    return Array.from({ length: Math.ceil((DAYS + offset) / 7) }, (_, week) =>
+    const length = data.days.length;
+    return Array.from({ length: Math.ceil((length + offset) / 7) }, (_, week) =>
       Array.from({ length: 7 }, (_, row) => {
         const index = week * 7 + row - offset;
-        return index < 0 || index >= DAYS ? null : index;
+        return index < 0 || index >= length ? null : index;
       }),
     );
   }, [data]);
@@ -115,7 +159,7 @@ export function ActivityHeatmap({
     let candidate: HTMLButtonElement | undefined;
     if (event.key === "Home") candidate = buttons.current[0] ?? undefined;
     else if (event.key === "End")
-      candidate = buttons.current[DAYS - 1] ?? undefined;
+      candidate = buttons.current[range - 1] ?? undefined;
     else if (
       ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
     ) {
@@ -124,7 +168,7 @@ export function ActivityHeatmap({
         event.key === "ArrowLeft" || event.key === "ArrowRight";
       const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
       const choices = buttons.current.flatMap((button) => {
-        if (!button || button === current || !button.checkVisibility())
+        if (!button || button === current || !(button.checkVisibility?.() ?? !!button.getClientRects().length))
           return [];
         const rect = button.getBoundingClientRect();
         const gap = horizontal
@@ -160,26 +204,35 @@ export function ActivityHeatmap({
 
   const preview = data?.days[hovered ?? selected];
   return (
-    <div className="heatmap-glass-stage">
+    <div className="heatmap-stage">
       <section
         id="activity-heatmap"
         className="activity-heatmap"
         aria-labelledby="heatmap-title"
       >
         <div className="heatmap-heading">
-          <div>
-            <span className="eyebrow">YOUR ACTIVITY, AT A GLANCE</span>
-            <h2 id="heatmap-title">
-              <CalendarDays size={20} />
-              调用活跃度
-            </h2>
-            <p>一格一天，记录每一次灵感与探索。</p>
+          <h2 id="heatmap-title">
+            {data ? <><strong id="heatmap-total">{num(data.total)}</strong>{data.total === null ? " Token" : data.unmetered ? " Token 已计量" : " Token 消耗"}</> : "Token 消耗"}
+          </h2>
+          <div className="heatmap-range">
+            <label className="visually-hidden" htmlFor="heatmap-range">热力图范围</label>
+            <select id="heatmap-range" value={range} onChange={(event) => {
+              const days = event.target.value === "90" ? 90 : 365;
+              if (days === range) return;
+              setData(undefined);
+              setError("");
+              setRange(days);
+              setSelected(days - 1);
+              setHovered(undefined);
+            }}>
+              <option value="365">近一年</option>
+              <option value="90">近 90 天</option>
+            </select>
           </div>
-          <span className="heatmap-period">近 90 天 · UTC</span>
         </div>
         {error ? (
           <div id="heatmap-error" className="heatmap-error" role="alert">
-            <p>无法加载活跃度：{error}</p>
+            <p>无法加载 Token 用量：{error}</p>
             <button
               type="button"
               className="secondary"
@@ -192,28 +245,12 @@ export function ActivityHeatmap({
         ) : !data ? (
           <div className="heatmap-loading">
             <RefreshCw className="spin" size={20} />
-            <p>正在读取每日调用记录…</p>
+            <p>正在读取每日 Token 消耗…</p>
           </div>
         ) : (
           <>
-            <div className="heatmap-stats">
-              <div>
-                <strong id="heatmap-total">{num(data.total)}</strong>
-                <span>次调用</span>
-              </div>
-              <div>
-                <Flame size={17} />
-                <strong>{data.active}</strong>
-                <span>个活跃日</span>
-              </div>
-              <div>
-                <TrendingUp size={17} />
-                <strong>{num(data.peak)}</strong>
-                <span>单日峰值</span>
-              </div>
-            </div>
-            <figure className="heatmap-figure">
-              <div className="heatmap-scroll">
+            <figure className="heatmap-figure" data-range={range}>
+              <div className="heatmap-scroll" ref={scroll}>
                 <div className="heatmap-months" aria-hidden="true">
                   <span />
                   {weeks.map((week, index) => {
@@ -237,7 +274,7 @@ export function ActivityHeatmap({
                   id="heatmap-grid"
                   className="heatmap-grid"
                   role="grid"
-                  aria-label="近 90 天每日请求数，使用方向键查看，Home 和 End 跳转首尾"
+                  aria-label={`近 ${range} 天每日 Token 消耗，使用方向键查看，Home 和 End 跳转首尾`}
                   aria-rowcount={7}
                   aria-colcount={weeks.length + 1}
                   onPointerLeave={() => setHovered(undefined)}
@@ -245,7 +282,7 @@ export function ActivityHeatmap({
                   {weekdays.map((weekday, row) => (
                     <div className="heatmap-row" role="row" key={weekday}>
                       <span role="rowheader" className="heatmap-weekday">
-                        {weekday}
+                        <span className={row === 0 || row === 2 || row === 4 ? undefined : "visually-hidden"}>{weekday}</span>
                       </span>
                       {weeks.map((week, column) => {
                         const index = week[row];
@@ -259,13 +296,8 @@ export function ActivityHeatmap({
                             />
                           );
                         const day = data.days[index];
-                        const level =
-                          day.requests === 0
-                            ? 0
-                            : Math.max(
-                                1,
-                                Math.ceil((day.requests / data.peak) * 4),
-                              );
+                        const level = intensity(day.tokens);
+                        const partial = day.unmetered > 0 && day.tokens !== null;
                         return (
                           <div
                             role="gridcell"
@@ -277,11 +309,12 @@ export function ActivityHeatmap({
                                 buttons.current[index] = element;
                               }}
                               type="button"
-                              className={`heatmap-day heat-level-${level}`}
+                              className={`heatmap-day heat-level-${level}${partial ? " heat-partial" : ""}`}
                               data-date={day.key}
                               data-requests={day.requests}
+                              data-tokens={day.tokens ?? "unknown"}
                               tabIndex={selected === index ? 0 : -1}
-                              aria-label={`${day.key}（UTC），${num(day.requests)} 次请求`}
+                              aria-label={`${day.key}（UTC），${tokenLabel(day)}，${num(day.requests)} 次请求`}
                               onFocus={() => {
                                 setSelected(index);
                                 setHovered(undefined);
@@ -303,33 +336,23 @@ export function ActivityHeatmap({
               <figcaption className="heatmap-caption">
                 <span id="heatmap-detail">
                   <strong>{preview ? dateLabel(preview.timestamp) : ""}</strong>
-                  <span>{num(preview?.requests)} 次请求</span>
+                  <span className="heatmap-detail-value">{preview ? tokenLabel(preview) : ""}</span>
+                  <small>{num(preview?.requests)} 次请求{preview?.unmetered ? ` · ${num(preview.unmetered)} 次缺少 Token` : ""}</small>
                 </span>
-                <span
-                  className="heatmap-legend"
-                  aria-label={`颜色表示请求数：从 0 到 ${data.peak} 次，相对当前范围峰值`}
-                >
+                <div className="heatmap-legend" aria-label="每日 Token 色阶">
                   <span>少</span>
-                  {[0, 1, 2, 3, 4].map((level) => (
-                    <i
-                      className={`heat-level-${level}`}
-                      aria-hidden="true"
-                      key={level}
-                    />
+                  {bins.map((label, level) => (
+                    <i key={label} className={`heat-level-${level}`} title={`${label} Token`} role="img" aria-label={`${label} Token`} />
                   ))}
                   <span>多</span>
-                </span>
+                  <span><i className="heat-level-unknown" aria-hidden="true" />未知</span>
+                  <span><i className="heat-level-1 heat-partial" aria-hidden="true" />部分</span>
+                </div>
               </figcaption>
             </figure>
-            {data.total === 0 && (
-              <p className="heatmap-empty">
-                这 90
-                天还没有本服务的调用记录。接入客户端后，活跃足迹会出现在这里。
-              </p>
+            {data.requests === 0 && (
+              <p className="heatmap-empty">暂无调用。</p>
             )}
-            <p className="heatmap-footnote">
-              仅统计此服务保留的请求记录；颜色按当前范围峰值分级。选中方格查看数值，今天的数据持续累积。
-            </p>
           </>
         )}
       </section>

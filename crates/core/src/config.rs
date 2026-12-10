@@ -8,6 +8,7 @@ use serde::Deserialize;
 pub struct Config {
     pub listen: SocketAddr,
     pub database: PathBuf,
+    pub legacy_auth_dir: Option<PathBuf>,
     pub management_key_env: String,
     pub proxy_key_env: String,
     pub vault_key_env: String,
@@ -18,6 +19,7 @@ impl Default for Config {
         Self {
             listen: "127.0.0.1:8318".parse().expect("static address"),
             database: PathBuf::from("data/cpa-rust.sqlite"),
+            legacy_auth_dir: None,
             management_key_env: "CPA_MANAGEMENT_KEY".into(),
             proxy_key_env: "CPA_PROXY_KEY".into(),
             vault_key_env: "CPA_VAULT_KEY".into(),

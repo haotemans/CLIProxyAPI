@@ -31,7 +31,7 @@ async fn main() -> Result<()> {
             // The management UI has no native IPC privileges. Remote links are
             // rejected so an upstream website cannot replace the local UI.
             tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(url))
-                .title("CPA Account Center")
+                .title("RouteDeck")
                 .inner_size(1280.0, 840.0)
                 .min_inner_size(720.0, 540.0)
                 .on_navigation(move |url| url.origin() == origin)
