@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Download, ExternalLink, Fingerprint, LockKeyhole, Plus, ShieldCheck } from "lucide-react";
+import { Download, ExternalLink, Fingerprint, LockKeyhole, Plus, ShieldCheck, UserRound } from "lucide-react";
 import type { Factor, FactorType, VaultFile } from "./twoFactorVault";
 import { factorNames, newSalt, parseTotp, readEnvelope, seal, totp, unseal, vaultFileLimit, vaultKey } from "./twoFactorVault";
 
@@ -10,6 +10,11 @@ const canUseVault = () => window.top === window && isSecureContext && Boolean(cr
   && ["127.0.0.1", "[::1]", "localhost"].includes(location.hostname);
 const field = (data: FormData, name: string) => String(data.get(name) ?? "");
 const kinds = Object.entries(factorNames) as [FactorType, string][];
+const serviceName = (service: string) => /^google$/i.test(service.trim()) ? "Google" : service.trim();
+function identity(service: string, account: string) {
+  const name = serviceName(service);
+  return JSON.stringify([name, name === "Google" ? account.trim().toLowerCase() : account.trim()]);
+}
 
 export function TwoFactor({ active, dirty, onDirty }: {
   active: boolean; dirty: boolean; onDirty: (dirty: boolean) => void;
@@ -17,7 +22,8 @@ export function TwoFactor({ active, dirty, onDirty }: {
   const [file, setFile] = useState<VaultFile>();
   const [session, setSession] = useState<{ key: CryptoKey; factors: Factor[] }>();
   const [kind, setKind] = useState<FactorType>("totp");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<"account" | "factor" | null>(null);
+  const [selectedId, select] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [downloaded, setDownloaded] = useState(false);
@@ -31,7 +37,8 @@ export function TwoFactor({ active, dirty, onDirty }: {
     generation.current++;
     setSession(undefined);
     setSearch("");
-    setAdding(false);
+    select(undefined);
+    setAdding(null);
     setDeleting(undefined);
     setNotice("");
   }
@@ -119,36 +126,51 @@ export function TwoFactor({ active, dirty, onDirty }: {
     }, "无法读取：只接受 RouteDeck 加密保险库文件。");
   }
 
-  function save(next: Factor[]) {
+  function save(next: Factor[], selectAfterSave?: string) {
     if (!session || !file) return;
     void run(async (version) => {
       const encrypted = await seal(session.key, file.salt, next);
       if (generation.current !== version) return;
       setFile(encrypted);
       setSession({ key: session.key, factors: next });
+      if (selectAfterSave) {
+        select(selectAfterSave);
+        setSearch("");
+      }
       onDirty(true);
       setDownloaded(false);
-      setAdding(false);
+      setAdding(null);
       setDeleting(undefined);
     }, "未保存这次更改。请检查记录数量或输入内容。");
   }
 
   function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!session) return;
+    if (!session || !mode || (mode === "factor" && !selected)) return;
     const form = event.currentTarget;
     const data = new FormData(form);
-    let service = field(data, "service").trim(), account = field(data, "account").trim();
+    const isNew = mode === "account";
+    const bound = isNew ? undefined : selected?.[0];
+    let service = bound?.service ?? serviceName(field(data, "service"));
+    let account = bound?.account ?? field(data, "account").trim();
     const details = field(data, "details").trim();
-    // Clear seed and backup inputs immediately, including on validation error.
-    form.reset();
+    // Clear secrets on every attempt, but keep the account and method fields.
+    const secretField = form.elements.namedItem("details");
+    if (secretField instanceof HTMLInputElement || secretField instanceof HTMLTextAreaElement) secretField.value = "";
     let entry: Factor;
     const id = crypto.randomUUID();
     try {
       if (kind === "totp") {
         const parsed = parseTotp(details);
-        service ||= parsed.issuer ?? "";
-        account ||= parsed.account ?? "";
+        const indicatedService = serviceName(parsed.issuer ?? "");
+        const indicatedAccount = parsed.account?.trim() ?? "";
+        service ||= indicatedService;
+        account ||= indicatedAccount;
+        if ((indicatedService && indicatedService !== serviceName(service)) ||
+            (indicatedAccount && identity(service, indicatedAccount) !== identity(service, account))) {
+          setNotice("链接里的账号或服务与当前账号不符，未添加。请切到对应账号。");
+          return;
+        }
         entry = { id, service, account, type: kind, otp: parsed.otp };
       } else if (kind === "backup") {
         const codes = [...new Set(details.split(/\r?\n/).map(x => x.trim()).filter(Boolean))];
@@ -161,12 +183,17 @@ export function TwoFactor({ active, dirty, onDirty }: {
         setNotice("请填服务和账号；标准验证器链接也可以自动带出这两项。");
         return;
       }
-      if (session.factors.some(item => item.type === entry.type && item.account === entry.account &&
-          item.service === entry.service && item.type !== "hardware" && item.type !== "passkey" && item.type !== "other")) {
+      const accountId = identity(entry.service, entry.account);
+      const existing = groups.get(accountId);
+      if (isNew && existing) {
+        setNotice("这个账号已在列表中。请选择它，再添加验证方式。");
+        return;
+      }
+      if (existing?.some(item => item.type === entry.type && item.type !== "hardware" && item.type !== "passkey" && item.type !== "other")) {
         setNotice("这组账号已经记录了这种方式，未覆盖原记录。");
         return;
       }
-      save([...session.factors, entry]);
+      save([...session.factors, entry], accountId);
     } catch {
       setNotice(kind === "totp" ? "无法识别。请输入 Base32 设置密钥或 otpauth://totp 链接。" : "请每行填一个备用码，最多 30 个。");
     }
@@ -186,10 +213,39 @@ export function TwoFactor({ active, dirty, onDirty }: {
 
   const groups = new Map<string, Factor[]>();
   for (const item of session?.factors ?? []) {
-    if (!`${item.service} ${item.account}`.toLowerCase().includes(search.trim().toLowerCase())) continue;
-    const id = JSON.stringify([item.service, item.account]);
+    const id = identity(item.service, item.account);
     const group = groups.get(id);
     if (group) group.push(item); else groups.set(id, [item]);
+  }
+  const providers = new Map<string, { id: string; entries: Factor[] }[]>();
+  for (const [id, entries] of groups) {
+    const name = serviceName(entries[0].service);
+    const provider = providers.get(name);
+    if (provider) provider.push({ id, entries }); else providers.set(name, [{ id, entries }]);
+  }
+  const needle = search.trim().toLowerCase();
+  const shown = [...providers].sort(([a], [b]) => a === b ? 0 : a === "Google" ? -1 : b === "Google" ? 1 : a.localeCompare(b))
+    .map(([name, accounts]) => ({ name, total: accounts.length, accounts: accounts
+      .filter(({ entries }) => !needle || [name, entries[0].account].some(value => value.toLowerCase().includes(needle)))
+      .sort((a, b) => a.entries[0].account.localeCompare(b.entries[0].account)) }))
+    .filter(provider => provider.accounts.length);
+  const visibleIds = shown.flatMap(provider => provider.accounts.map(account => account.id));
+  const currentId = selectedId && visibleIds.includes(selectedId) ? selectedId : visibleIds[0];
+  const selected = currentId ? groups.get(currentId) : undefined;
+  const mode = adding ?? (!groups.size ? "account" : null);
+  const unlocked = Boolean(session);
+
+  useEffect(() => {
+    if (active && unlocked && mode) section.current?.querySelector<HTMLElement>(
+      mode === "account" ? "#factor-service" : "#factor-kind",
+    )?.focus();
+  }, [active, unlocked, mode]);
+
+  function startAdd(next: "account" | "factor") {
+    setNotice("");
+    setDeleting(undefined);
+    setKind("totp");
+    setAdding(next);
   }
 
   if (!active) return null;
@@ -205,7 +261,7 @@ export function TwoFactor({ active, dirty, onDirty }: {
         {downloaded && dirty && <button type="button" className="ghost" onClick={() => { onDirty(false); setDownloaded(false); setNotice(""); }}>确认文件已保存</button>}
         {session && <button type="button" className="ghost" onClick={lock}><LockKeyhole size={16} />锁定</button>}
       </div>
-      {notice && <p className="status-message" role="status">{notice}</p>}
+      {notice && (!session || !mode) && <p className="status-message" role="status">{notice}</p>}
       {!session ? (
         <div className="panel factor-gate">
           <h2><LockKeyhole aria-hidden="true" size={20} />{file ? "解锁保险库" : "创建本机保险库"}</h2>
@@ -227,51 +283,92 @@ export function TwoFactor({ active, dirty, onDirty }: {
           }} />
         </div>
       ) : (
-        <div className="panel factor-list">
-          <div className="section-heading">
-            <h2><Fingerprint size={20} aria-hidden="true" />验证方式</h2>
-            <button type="button" aria-expanded={adding} aria-controls="factor-add" disabled={busy} onClick={() => { setNotice(""); setDeleting(undefined); setAdding(!adding); }}>
-              <Plus size={16} />{adding ? "关闭表单" : "添加验证方式"}
-            </button>
-          </div>
-          <div id="factor-add" hidden={!adding}>
-            {adding && <form className="factor-form" onSubmit={add} method="post" autoComplete="off">
-              <label htmlFor="factor-kind">类型</label>
-              <select id="factor-kind" value={kind} onChange={e => setKind(e.target.value as FactorType)}>
-                {kinds.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
-              </select>
-              <label htmlFor="factor-service">服务</label>
-              <input id="factor-service" name="service" placeholder="例如 Google" required={kind !== "totp"} maxLength={80} />
-              <label htmlFor="factor-account">账号</label>
-              <input id="factor-account" name="account" placeholder="邮箱或名称" required={kind !== "totp"} maxLength={160} />
-              <label htmlFor="factor-content">{kind === "totp" ? "设置密钥或验证器链接" : kind === "backup" ? "备用验证码（每行一个）" : "设备或方式备注（可选）"}</label>
-              {kind === "backup" ? <textarea id="factor-content" name="details" required maxLength={2048} spellCheck={false} autoComplete="off" /> :
-                <input key={kind} id="factor-content" name="details" type={kind === "totp" ? "password" : "text"} required={kind === "totp"}
-                  maxLength={kind === "totp" ? 2048 : 160} spellCheck={false} autoComplete="off" />}
-              <button disabled={busy}>添加到保险库</button>
-            </form>}
-          </div>
-          {!!session.factors.length && <div className="factor-search">
-            <label htmlFor="factor-search" className="visually-hidden">筛选验证账号</label>
-            <input id="factor-search" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索服务或账号" />
-          </div>}
-          {!groups.size && <p>{session.factors.length ? "未找到匹配账号。" : "还没有验证方式。"}</p>}
-          {[...groups].map(([id, entries]) => <section className="factor-group" key={id}>
-            <h3>{entries[0].service}<span>{entries[0].account}</span></h3>
-            {entries.map(item => <article className="factor-row" key={item.id}>
-              <strong>{factorNames[item.type]}</strong>
-              <div className="factor-value">
-                {item.type === "totp" ? <Code factor={item} notify={setNotice} /> : item.type === "backup" ?
-                  <BackupCodes factor={item} busy={busy} notify={setNotice} onUsed={index => save(session.factors.map(current =>
-                    current.id === item.id ? { ...item, codes: item.codes.map((code, i) => i === index ? { ...code, used: true } : code) } : current
-                  ))} /> : <span>{item.label && `${item.label} · `}仅记录</span>}
+        <div className="factor-layout">
+          <aside className="panel factor-accounts" aria-labelledby="factor-accounts-heading">
+            <div className="factor-accounts-title">
+              <h2 id="factor-accounts-heading"><UserRound size={18} aria-hidden="true" />账号</h2>
+              <span className="factor-number">{groups.size}<span className="visually-hidden"> 个账号</span></span>
+            </div>
+            {groups.size > 0 && <>
+              <label htmlFor="factor-search" className="visually-hidden">筛选验证账号</label>
+              <input id="factor-search" type="search" value={search} onChange={e => {
+                setAdding(null); setDeleting(undefined); setNotice(""); setSearch(e.target.value);
+              }} placeholder="搜索服务或账号" />
+            </>}
+            {shown.map(({ name, total, accounts }) => (
+              <div className="factor-provider" key={name}>
+                <h3>{name}<span className="factor-number">{total}<span className="visually-hidden"> 个账号</span></span></h3>
+                <ul role="list">
+                  {accounts.map(({ id, entries }) => <li key={id}>
+                    <button type="button" className="secondary" aria-pressed={id === currentId && mode !== "account"} aria-controls="factor-detail" onClick={() => {
+                      select(id); setNotice(""); setAdding(null); setDeleting(undefined);
+                    }}>
+                      <span>{entries[0].account}</span>
+                      <span className="factor-number">{entries.length}<span className="visually-hidden"> 种验证方式</span></span>
+                    </button>
+                  </li>)}
+                </ul>
               </div>
-              {deleting === item.id ? <div className="factor-actions">
-                <button type="button" className="secondary" disabled={busy} onClick={() => setDeleting(undefined)}>取消</button>
-                <button type="button" disabled={busy} onClick={() => save(session.factors.filter(entry => entry.id !== item.id))}>确认移除记录</button>
-              </div> : <button type="button" className="ghost" disabled={busy} aria-label={`移除 ${factorNames[item.type]}：${item.service} ${item.account}`} onClick={() => setDeleting(item.id)}>移除</button>}
-            </article>)}
-          </section>)}
+            ))}
+            {!shown.length && <p>{groups.size ? "未找到匹配账号" : "还没有账号"}</p>}
+            {groups.size > 0 && <button type="button" className="secondary factor-new" disabled={busy} onClick={() => startAdd("account")}>
+              <Plus size={16} aria-hidden="true" />添加账号
+            </button>}
+          </aside>
+
+          <section id="factor-detail" className="panel factor-list" aria-labelledby="factor-detail-heading">
+            <div className="section-heading">
+              <div className="factor-detail-title">
+                {selected && mode !== "account" && <span>{serviceName(selected[0].service)}</span>}
+                <h2 id="factor-detail-heading">
+                  <Fingerprint size={20} aria-hidden="true" />
+                  {mode === "account" ? "添加账号" : selected ? selected[0].account : "验证方式"}
+                </h2>
+              </div>
+              {selected && !mode && <button type="button" disabled={busy} onClick={() => startAdd("factor")}>
+                <Plus size={16} aria-hidden="true" />添加验证方式
+              </button>}
+            </div>
+            <div id="factor-add" hidden={!mode}>
+              {mode && <form key={`${mode}:${mode === "factor" ? currentId : ""}`} className="factor-form" onSubmit={add} method="post" autoComplete="off">
+                {mode === "account" && <>
+                  <label htmlFor="factor-service">服务</label>
+                  <input id="factor-service" name="service" placeholder="例如 Google" required={kind !== "totp"} maxLength={80} />
+                  <label htmlFor="factor-account">账号</label>
+                  <input id="factor-account" name="account" placeholder="邮箱或名称" required={kind !== "totp"} maxLength={160} />
+                </>}
+                <label htmlFor="factor-kind">类型</label>
+                <select id="factor-kind" value={kind} onChange={e => setKind(e.target.value as FactorType)}>
+                  {kinds.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+                </select>
+                <label htmlFor="factor-content">{kind === "totp" ? "设置密钥或验证器链接" : kind === "backup" ? "备用验证码（每行一个）" : "设备或方式备注（可选）"}</label>
+                {kind === "backup" ? <textarea id="factor-content" name="details" required maxLength={2048} spellCheck={false} autoComplete="off" /> :
+                  <input key={kind} id="factor-content" name="details" type={kind === "totp" ? "password" : "text"} required={kind === "totp"}
+                    maxLength={kind === "totp" ? 2048 : 160} spellCheck={false} autoComplete="off" />}
+                {notice && <p className="status-message" role="status">{notice}</p>}
+                <div className="factor-actions">
+                  <button disabled={busy}>添加到保险库</button>
+                  {groups.size > 0 && <button type="button" className="secondary" onClick={() => { setAdding(null); setNotice(""); }}>取消添加</button>}
+                </div>
+              </form>}
+            </div>
+            {!selected && !mode && <p>在账号列表中选择一个账号。</p>}
+            {selected && mode !== "account" && <div className="factor-group" key={currentId}>
+              {selected.map(item => <article className="factor-row" key={item.id}>
+                <strong>{factorNames[item.type]}</strong>
+                <div className="factor-value">
+                  {item.type === "totp" ? <Code factor={item} notify={setNotice} /> : item.type === "backup" ?
+                    <BackupCodes factor={item} busy={busy} notify={setNotice} onUsed={index => save(session.factors.map(current =>
+                      current.id === item.id ? { ...item, codes: item.codes.map((code, i) => i === index ? { ...code, used: true } : code) } : current
+                    ))} /> : <span>{item.label && `${item.label} · `}仅记录</span>}
+                </div>
+                {deleting === item.id ? <div className="factor-actions">
+                  <button type="button" className="secondary" disabled={busy} onClick={() => setDeleting(undefined)}>取消</button>
+                  <button type="button" disabled={busy} onClick={() => save(session.factors.filter(entry => entry.id !== item.id))}>确认移除记录</button>
+                </div> : <button type="button" className="ghost" disabled={busy} aria-label={`移除 ${factorNames[item.type]}：${item.service} ${item.account}`} onClick={() => setDeleting(item.id)}>移除</button>}
+              </article>)}
+            </div>}
+          </section>
         </div>
       )}
     </section>

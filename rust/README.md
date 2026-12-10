@@ -102,6 +102,12 @@ local RouteDeck instance. The vault is disabled on non-loopback hosts and
 in frames. It is independent of API routing and uses a separate passphrase.
 Only enter your own verification material in a trusted local RouteDeck build.
 
+The account list groups entries by service. Select a specific account before
+adding or showing a verification method, or choose **添加账号** to add another
+account and its first method. A labeled authenticator link must match the
+selected account; this prevents attaching another account's code by mistake.
+Existing vault files open without conversion.
+
 - Add an authenticator setup key (Base32) or a standard `otpauth://totp` URI.
   Google Authenticator-style time-based codes are generated locally; HOTP,
   QR image scanning, and Authenticator migration bundles are not supported.

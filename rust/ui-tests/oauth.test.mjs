@@ -409,22 +409,36 @@ try {
   await page.locator('#factor-phrase').fill(passphrase);
   await page.locator('#factor-confirm').fill(passphrase);
   await twoClick('创建保险库');
-  const addFactor = async (type, detail) => {
-    await twoClick('添加验证方式');
+  const addFactor = async (type, detail, newAccount) => {
+    if (newAccount && await page.getByRole('button', { name: '添加账号', exact: true }).count()) {
+      await twoClick('添加账号');
+    } else if (!newAccount) {
+      await twoClick('添加验证方式');
+    }
     await page.locator('#factor-kind').selectOption(type);
-    if (type !== 'totp') {
-      await page.locator('#factor-service').fill('Google');
-      await page.locator('#factor-account').fill('test-user@example.test');
+    if (newAccount && newAccount !== 'uri') {
+      await page.locator('#factor-service').fill(newAccount[0]);
+      await page.locator('#factor-account').fill(newAccount[1]);
     }
     await page.locator('#factor-content').fill(detail);
     await twoClick('添加到保险库');
     await page.locator('#factor-add form').waitFor({ state: 'hidden' });
   };
-  await addFactor('totp', `otpauth://totp/Google:test-user%40example.test?secret=${setupKey}&issuer=Google`);
+  await addFactor('totp', `otpauth://totp/Google:test-user%40example.test?secret=${setupKey}&issuer=Google`, 'uri');
   await addFactor('backup', '1111 2222\n3333 4444');
   await addFactor('prompt', '备用手机');
   await addFactor('passkey', 'Windows Hello');
   await addFactor('hardware', '备用安全密钥');
+  await addFactor('backup', '9999 0000', ['gOoGLE', 'studio@example.test']);
+  await addFactor('hardware', '工作安全密钥', ['GitHub', 'studio']);
+  const testAccount = page.locator('.factor-accounts').getByRole('button', { name: /^test-user@example\.test/ });
+  const studioAccount = page.locator('.factor-accounts').getByRole('button', { name: /^studio@example\.test/ });
+  await testAccount.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await testAccount.getAttribute('aria-pressed'), 'true');
+  assert.equal(await studioAccount.getAttribute('aria-pressed'), 'false');
+  assert.match(await page.locator('.factor-provider h3').first().textContent(), /Google2/);
+  assert.equal(await page.locator('.factor-provider').count(), 2);
   assert.equal(await page.locator('.factor-group').count(), 1);
   assert.equal(await page.locator('.factor-row').count(), 5);
   assert.equal(await page.locator('output').count(), 0);
@@ -432,6 +446,34 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await page.setViewportSize({ width: 1440, height: 1000 });
   await screenshot('two-factor-vault');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const localLayout = await page.locator('.factor-accounts').evaluate(rail => {
+    const railRect = rail.getBoundingClientRect();
+    return [...rail.querySelectorAll('.factor-provider button')].every(button => {
+      const rect = button.getBoundingClientRect();
+      return rect.left >= railRect.left && rect.right <= railRect.right;
+    });
+  });
+  assert.ok(localLayout, 'Factor account rows must fit inside the account rail.');
+  await screenshot('two-factor-mobile');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator('#factor-search').fill('studio@example.test');
+  assert.equal(await page.locator('.factor-provider button').count(), 1);
+  assert.equal(await studioAccount.getAttribute('aria-pressed'), 'true');
+  await page.locator('#factor-search').fill('');
+  await studioAccount.click();
+  assert.equal(await page.locator('.factor-row').count(), 1);
+  await twoClick('添加验证方式');
+  assert.equal(await page.locator('#factor-account').count(), 0);
+  await page.locator('#factor-content').fill(`otpauth://totp/Google:test-user%40example.test?secret=${setupKey}&issuer=Google`);
+  await twoClick('添加到保险库');
+  await page.getByText('链接里的账号或服务与当前账号不符，未添加。请切到对应账号。').waitFor();
+  assert.equal(await page.locator('#factor-content').inputValue(), '');
+  await twoClick('取消添加');
+  await twoClick('显示下一枚');
+  assert.equal(await page.locator('output[aria-label="备用验证码"]').textContent(), '9999 0000');
+  await testAccount.click();
+  assert.equal(await page.locator('output').count(), 0);
   await twoClick('显示动态码');
   await page.locator('output[aria-label="动态验证码"]').filter({ hasText: /^\d{6}$/ }).waitFor();
   await twoClick('隐藏');
@@ -462,9 +504,14 @@ try {
   await page.getByText('无法解锁。请检查口令或保险库文件。').waitFor();
   await page.locator('#factor-phrase').fill(passphrase);
   await twoClick('解锁');
+  await testAccount.click();
   await page.getByText('1 个未用', { exact: true }).waitFor();
   await twoClick('显示下一枚');
   assert.equal(await page.locator('output[aria-label="备用验证码"]').textContent(), '3333 4444');
+  await studioAccount.click();
+  assert.equal(await page.locator('output').count(), 0);
+  await twoClick('显示下一枚');
+  assert.equal(await page.locator('output[aria-label="备用验证码"]').textContent(), '9999 0000');
   await twoClick('锁定');
   assert.equal(await page.locator('output').count(), 0);
   assert.equal(calls.length, originalCalls);
