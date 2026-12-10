@@ -5,14 +5,12 @@ import {
   ArrowDownToLine,
   ArrowRight,
   Check,
-  ArrowUpRight,
   X,
   Fingerprint,
   Copy,
   KeyRound,
   LayoutGrid,
   PanelsTopLeft,
-  Gauge,
   Layers2,
   LockKeyhole,
   LogOut,
@@ -199,6 +197,20 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   const [state, setState] = useState("");
   const [kind, setKind] = useState("");
   const [density, setDensity] = useState<Density>("compact");
+  const [picked, setPicked] = useState<string>();
+  const [openDetails, setOpenDetails] = useState<string>();
+  const inspector = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const closeDetails = () => {
+    setOpenDetails(undefined);
+    requestAnimationFrame(() => opener.current?.focus());
+  };
+  function pick(id: string) {
+    setPicked(id);
+    if (window.matchMedia("(max-width: 53rem)").matches) {
+      requestAnimationFrame(() => inspector.current?.focus());
+    }
+  }
   const [filtersOpen, setFiltersOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const addMenu = useRef<HTMLDetailsElement>(null);
@@ -286,7 +298,19 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
     };
   });
   const activeGroups = groups.filter((group) => channel === "all" || channel === group.id);
-  const visibleCount = activeGroups.reduce((sum, group) => sum + group.native.length + group.readOnly.length, 0);
+  const visible = activeGroups.flatMap(group => [
+    ...group.native.map(account => ({ id: `native:${account.id}`, native: account } as const)),
+    ...group.readOnly.map((account, index) => ({
+      id: `legacy:${JSON.stringify([group.id, account.name, account.email, index])}`, legacy: account,
+    } as const)),
+  ]);
+  const selected = visible.find(item => item.id === picked) ?? visible[0];
+  const visibleCount = visible.length;
+  useEffect(() => {
+    if (openDetails && (view !== "accounts" || selected?.id !== openDetails)) {
+      setOpenDetails(undefined);
+    }
+  }, [openDetails, selected?.id, view]);
   const groupTotal = activeGroups.reduce((sum, group) => sum + group.total, 0);
   const inventoryNote = inventoryUnavailable
     ? "无法读取已有 CLIProxyAPI 账号。请检查旧账号目录配置后刷新。"
@@ -485,17 +509,22 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                   {inventoryNote && (channel === "antigravity" || inventory?.configured || inventoryUnavailable) && (
                     <p className="channel-inventory-note">{inventoryNote}</p>
                   )}
-                  <div id="accounts-body" className="account-tiles" data-channel={channel} data-density={density}>
-                    {activeGroups.flatMap(group => [
-                      ...group.native.map(account => (
-                        <AccountCard key={account.id} account={account} bucket={tokenRows.get(account.id)} density={density}
-                          api={api} refresh={refresh} notify={setNotice} authorize={openOAuth}
-                          editChannel={setEditingChannel} remove={setDeleting} selectOverview={selectOverview} />
-                      )),
-                      ...group.readOnly.map((account, index) => (
-                        <LegacyAccountCard key={`legacy:${group.id}:${account.name}:${index}`} account={account} selectOverview={selectOverview} density={density} />
-                      )),
-                    ])}
+                  <div className="account-split" data-has-selection={Boolean(selected)}>
+                    <div id="accounts-body" className="account-tiles" data-channel={channel} data-density={density}>
+                      {visible.map(item => {
+                        const controls = { selected: selected?.id === item.id, onSelect: () => pick(item.id),
+                          open: openDetails === item.id && selected?.id === item.id, close: closeDetails };
+                        return "native" in item
+                          ? <AccountCard key={item.id} account={item.native} bucket={tokenRows.get(item.native.id)} density={density}
+                            api={api} refresh={refresh} notify={setNotice} authorize={openOAuth}
+                            editChannel={setEditingChannel} remove={setDeleting} selectOverview={selectOverview} {...controls} />
+                          : <LegacyAccountCard key={item.id} account={item.legacy} selectOverview={selectOverview} density={density} {...controls} />;
+                      })}
+                    </div>
+                    {selected && ("native" in selected
+                      ? <AccountInspector refNode={inspector} opener={opener} account={selected.native} bucket={tokenRows.get(selected.native.id)}
+                        onManage={() => setOpenDetails(selected.id)} />
+                      : <AccountInspector refNode={inspector} opener={opener} legacy={selected.legacy} onManage={() => setOpenDetails(selected.id)} />)}
                   </div>
                   {!visibleCount && (channel !== "antigravity" || inventory?.configured || groupTotal > 0) && (
                     <div id="account-empty" className="empty">
@@ -505,12 +534,6 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                   )}
                 </div>
               </div>
-              {totalAccounts > 0 && (
-                <div className="account-board-activity">
-                  <ActivityHeatmap api={api} revision={revision} variant="board" />
-                  <BoardToday today={revision ? today : undefined} onUsage={() => setView("usage")} />
-                </div>
-              )}
             </section>
           )}
           {view === "usage" && (
@@ -565,22 +588,56 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   );
 }
 
-function BoardToday({ today, onUsage }: { today?: Summary; onUsage: () => void }) {
-  const totals = today?.totals;
-  const measured = totals?.total_tokens;
-  const requests = totals?.requests;
-  const missing = totals?.unmetered_requests ?? 0;
-  // A completed summary with no requests means zero usage. A request without a token count is unknown.
-  const tokens = measured == null ? requests === 0 ? "0" : "—" : `${missing ? "≥ " : ""}${num(measured)}`;
-  return <section className="board-today" aria-labelledby="board-today-title">
-    <h2 id="board-today-title">今日 <small>UTC</small></h2>
-    <dl>
-      <div><dt>Token</dt><dd id="board-today-tokens" title={missing ? `${missing} 次请求未计量` : undefined}>{tokens}</dd></div>
-      <div><dt>请求</dt><dd>{requests == null ? "—" : num(requests)}</dd></div>
-    </dl>
-    {missing > 0 && <small className="board-today-missing">{num(missing)} 次未计量</small>}
-    <button type="button" className="ghost" onClick={onUsage}>用量明细 <ArrowUpRight size={15} aria-hidden="true" /></button>
-  </section>;
+function accountWindows(quota?: Account["quota"]) {
+  return quotaWindows(quota).map(window => ({
+    ...window,
+    label: window.seconds === 604800 ? "周额度" : window.label,
+  }));
+}
+
+function AccountMeters({ quota }: { quota?: Account["quota"] }) {
+  return accountWindows(quota).map(window => <span className="quota-bar" key={window.index}>
+    <span><span>{window.label}</span><strong>{Math.round(window.left)}%</strong></span>
+    <progress value={window.left} max={100} data-window={window.seconds === 604800 ? "week" : "short"}
+      aria-label={`${window.label}剩余百分比`} />
+  </span>);
+}
+
+function AccountInspector({ account, legacy, bucket, refNode, opener, onManage }: {
+  account?: Account; legacy?: LegacyAccount; bucket?: Bucket;
+  refNode: React.RefObject<HTMLElement | null>; opener: React.RefObject<HTMLButtonElement | null>; onManage: () => void;
+}) {
+  const name = account?.name ?? legacy?.email ?? legacy?.name ?? "";
+  const channel = account ? accountChannel(account) : legacy?.provider;
+  if (!channel) return null;
+  const enabled = account?.enabled ?? legacy?.enabled;
+  const kind = account ? accountKindNames[accountKind(account)] : "只读";
+  const email = account?.codex?.email;
+  const tone = !enabled ? "已停用" : account && isOAuth(account) ? "仅管理" : "已启用";
+  const tokens = bucket?.total_tokens == null ? "—" : `${bucket.unmetered_requests ? "≥ " : ""}${num(bucket.total_tokens)}`;
+  return <aside className="account-inspector" id="account-inspector" data-tone={channel} tabIndex={-1}
+    ref={refNode} aria-labelledby="account-inspector-name">
+    <header className="inspector-heading">
+      <ChannelMark id={channel} />
+      <div><h3 id="account-inspector-name">{name}</h3><p>{email && email !== name ? email : `${channelNames[channel]} · ${kind}`}</p></div>
+      <span className="inspector-state" data-enabled={Boolean(enabled)}>{tone}</span>
+    </header>
+    <div className="inspector-body">
+      <section className="inspector-quota" aria-label="剩余额度">
+        <h4>剩余额度</h4>
+        {accountWindows(account?.quota).length ? <AccountMeters quota={account?.quota} /> : <p>未提供</p>}
+      </section>
+      <section className="inspector-usage" aria-label="今日用量">
+        <h4>今日用量 <small>UTC</small></h4>
+        <p id="inspector-token"><strong>{tokens}</strong> Token</p>
+        {bucket?.requests != null && <p>{num(bucket.requests)} 次请求{bucket.unmetered_requests ? ` · ${num(bucket.unmetered_requests)} 次未计量` : ""}</p>}
+        {legacy && <p>旧账号不提供用量</p>}
+      </section>
+      <button ref={opener} type="button" className="secondary inspector-manage" onClick={onManage} aria-haspopup="dialog">
+        <LockKeyhole size={16} aria-hidden="true" /> 管理账号与 2FA
+      </button>
+    </div>
+  </aside>;
 }
 
 function Metric({
@@ -627,70 +684,51 @@ function TileDetails({ name, info, children, onClose }: { name: string; info: st
   </dialog>;
 }
 
-function TileFace({ name, channel, kind, enabled, open, readOnly, quota, bucket, density, email, plan }: {
-  name: string; channel: Channel; kind: AccountKind; enabled: boolean; open: () => void;
+function TileFace({ name, channel, kind, enabled, onSelect, selected, readOnly, quota, bucket, density, email, plan }: {
+  name: string; channel: Channel; kind: AccountKind; enabled: boolean; onSelect: () => void; selected: boolean;
   readOnly?: boolean; quota?: Account["quota"]; bucket?: Bucket; density: Density; email?: string; plan?: string;
 }) {
-  const windows = quotaWindows(quota);
-  const accountWindows = windows.map(window => ({
-    ...window,
-    label: window.seconds === 604800 ? "周额度" : window.label,
-  }));
+  const windows = accountWindows(quota);
   const statusText = !enabled ? "已停用" : kind === "oauth" && !readOnly ? "仅管理" : "已启用";
-  const kindText = readOnly ? "只读" : accountKindNames[kind];
+  const kindText = readOnly ? "只读" : kind === "oauth" ? "OAuth" : kind === "api_key" ? "API Key" : accountKindNames[kind];
   const knownTokens = bucket?.total_tokens == null ? undefined
     : `${bucket.unmetered_requests ? "≥" : ""}${num(bucket.total_tokens)}`;
-  const quotaText = accountWindows.length ? accountWindows.map(window => `${window.label}剩余 ${Math.round(window.left)}%`).join("，")
+  const quotaText = windows.length ? windows.map(window => `${window.label}剩余 ${Math.round(window.left)}%`).join("，")
     : "额度未知";
   const usageText = knownTokens ? `今日 Token ${knownTokens}` : readOnly ? "旧账号不提供用量" : bucket?.requests ? "Token 未计量" : "无已知用量";
   const requestsText = density === "large" && bucket ? `，${bucket.requests} 次请求${bucket.unmetered_requests ? `，${bucket.unmetered_requests} 次未计量` : ""}` : "";
   const description = `${statusText}，${channelNames[channel]}，${kindText}${density === "large" && email && email !== name ? `，${email}` : ""}，${quotaText}，${usageText}${requestsText}`;
   const expanded = density === "large";
-  const meters = accountWindows.map(window => <span className="magnet-meter" key={window.index}>
-    <progress className="visually-hidden" value={window.left} max={100} data-window={window.seconds === 604800 ? "week" : "short"}
-      aria-label={`${window.label}剩余百分比`} aria-hidden="true" />
-    <span className="meter-dial" aria-hidden="true">
-      <svg className="meter-arc" viewBox="0 0 40 40" aria-hidden="true">
-        <circle className="meter-rail" cx="20" cy="20" r="17" />
-        <circle className="meter-fill" cx="20" cy="20" r="17" pathLength={100} transform="rotate(-90 20 20)"
-          strokeDasharray={`${window.left} 100`} />
-      </svg>
-      <strong>{Math.round(window.left)}<small>%</small></strong>
-    </span>
-    <small aria-hidden="true">{window.label}</small>
-  </span>);
   const identity = <span className="tile-identity">
     <strong title={name}>{name}</strong>
-    <span className="tile-subtitle">{expanded && email && email !== name ? email : channelNames[channel]}</span>
+    <span className="tile-subtitle">{expanded && email && email !== name ? email : `${channelNames[channel]} · ${kindText}`}</span>
   </span>;
-  const quotaSection = <span className="magnet-meters" title={quotaText}>
-    {meters.length ? meters : <span className="magnet-no-data"><Gauge size={19} aria-hidden="true" /> <span>—</span></span>}
-  </span>;
-  return <button type="button" className="account-tile" data-tone={channel} onClick={open} aria-haspopup="dialog"
-    aria-label={`打开账号详情：${name}`} aria-description={description}>
+  return <button type="button" className="account-tile" data-tone={channel} onClick={onSelect}
+    aria-controls="account-inspector" aria-pressed={selected} aria-label={`查看账号：${name}`} aria-description={description}>
     <span className="tile-top">
       <ChannelMark id={channel} />
       <span className="tile-state" data-enabled={enabled} title={statusText} aria-hidden="true"><i /></span>
     </span>
     {identity}
-    {quotaSection}
+    <span className="magnet-meters" title={quotaText}><AccountMeters quota={quota} /></span>
     {expanded ? <>
       <span className="magnet-token" title={usageText}>
         <strong>{knownTokens ?? "—"}</strong><small>Token</small>
         {bucket && <small className="rich-usage" title={requestsText.replace(/^，/, "")}><Layers2 size={13} aria-hidden="true" />{num(bucket.requests)}</small>}
         {plan && <small className="tile-plan">{plan}</small>}
       </span>
-      <span className="magnet-vault" title="打开密钥和 2FA"><LockKeyhole size={18} aria-hidden="true" /></span>
     </> : <span className="magnet-footer" title={usageText}>
-      <span><Activity size={15} aria-hidden="true" /><strong>{knownTokens ?? "—"}</strong></span>
-      <ArrowUpRight size={15} aria-hidden="true" />
+      <span><Activity size={13} aria-hidden="true" /><strong>{knownTokens ?? "—"}</strong><small>Token</small></span>
     </span>}
   </button>;
 }
 
-function LegacyAccountCard({ account, selectOverview, density }: { account: LegacyAccount; selectOverview: SelectOverview; density: Density }) {
+type TileControls = { selected: boolean; onSelect: () => void; open: boolean; close: () => void };
+
+function LegacyAccountCard({ account, selectOverview, density, selected, onSelect, open, close }: TileControls & {
+  account: LegacyAccount; selectOverview: SelectOverview; density: Density;
+}) {
   const label = account.email ?? account.name;
-  const [open, setOpen] = useState(false);
   const kind = legacyKind(account);
   const slot = useOverview({
     id: `legacy:${JSON.stringify([account.provider, account.name, account.email ?? ""])}`,
@@ -698,8 +736,8 @@ function LegacyAccountCard({ account, selectOverview, density }: { account: Lega
   }, selectOverview);
   return (
     <article className="tile-card inherited-account" aria-label={label} data-kind={kind}>
-      <TileFace name={label} channel={account.provider} kind={kind} enabled={account.enabled} density={density} readOnly open={() => setOpen(true)} />
-      {open && <TileDetails name={label} info="旧 CLIProxyAPI · 只读" onClose={() => setOpen(false)}><div ref={slot} /></TileDetails>}
+      <TileFace name={label} channel={account.provider} kind={kind} enabled={account.enabled} density={density} readOnly onSelect={onSelect} selected={selected} />
+      {open && <TileDetails name={label} info="旧 CLIProxyAPI · 只读" onClose={close}><div ref={slot} /></TileDetails>}
     </article>
   );
 }
@@ -714,8 +752,8 @@ function AccountCard({
   authorize,
   editChannel,
   remove,
-  selectOverview,
-}: {
+  selectOverview, selected, onSelect, open, close,
+}: TileControls & {
   account: Account;
   bucket?: Bucket;
   density: Density;
@@ -728,7 +766,6 @@ function AccountCard({
   selectOverview: SelectOverview;
 }) {
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(false);
   const [actionError, setActionError] = useState("");
   const oauth = isOAuth(account);
   const slot = useOverview({ id: account.id }, selectOverview);
@@ -749,8 +786,8 @@ function AccountCard({
   return (
     <article className="tile-card" aria-label={account.name} data-kind={accountKind(account)}>
       <TileFace name={account.name} channel={accountChannel(account)} kind={accountKind(account)} enabled={account.enabled}
-        density={density} quota={account.quota} bucket={bucket} email={account.codex?.email} plan={account.codex?.plan_type} open={() => { setActionError(""); setOpen(true); }} />
-      {open && <TileDetails name={account.name} info={account.codex?.email ?? channelNames[accountChannel(account)]} onClose={() => setOpen(false)}>
+        density={density} quota={account.quota} bucket={bucket} email={account.codex?.email} plan={account.codex?.plan_type} onSelect={onSelect} selected={selected} />
+      {open && <TileDetails name={account.name} info={account.codex?.email ?? channelNames[accountChannel(account)]} onClose={() => { setActionError(""); close(); }}>
         <div className="account-expanded">
           <div ref={slot} />
           {account.note && <p className="account-note">{account.note}</p>}

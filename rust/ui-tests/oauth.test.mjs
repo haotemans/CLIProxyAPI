@@ -128,10 +128,11 @@ try {
   assert.equal(await reauthorize.count(), 0);
   await existingSummary.focus();
   await page.keyboard.press('Enter');
+  await page.locator('.inspector-manage').click();
   await reauthorize.waitFor();
   await page.keyboard.press('Escape');
   await reauthorize.waitFor({ state: 'hidden' });
-  assert.equal(await existingSummary.evaluate(button => document.activeElement === button), true);
+  await page.waitForFunction(() => document.activeElement === document.querySelector(".inspector-manage"));
   assert.equal(await page.locator('.channel-strip button').first().locator('.channel-count').textContent(), '3');
   await screenshot('accounts-desktop');
   await page.locator('#board-search').click();
@@ -328,6 +329,7 @@ try {
   assert.equal(await page.locator('#accounts-body article').count(), 1);
   assert.match(await createdCard.locator(".account-tile").getAttribute("aria-description"), /Antigravity/);
   await createdCard.locator('.account-tile').click();
+  await page.locator('.inspector-manage').click();
   await page.locator('#account-tile-dialog').getByRole('button', { name: '改渠道', exact: true }).click();
   await page.locator('#account-channel').selectOption('');
   await page.getByRole('button', { name: '保存渠道' }).click();
@@ -339,6 +341,7 @@ try {
   assert.equal(accounts.find((account) => account.id === 'created').base_url, 'https://api.openai.com/v1');
   await channels.getByRole('button', { name: /^全部/ }).click();
   await createdCard.locator('.account-tile').click();
+  await page.locator('.inspector-manage').click();
   await page.locator('#account-tile-dialog').getByRole('button', { name: '停用', exact: true }).click();
   await page.locator('#account-tile-dialog').getByRole('button', { name: '启用', exact: true }).waitFor();
   assert.equal(accounts.find((account) => account.id === 'created').enabled, false);
@@ -359,6 +362,7 @@ try {
   await page.getByRole('article', { name: 'Imported test account' }).waitFor();
   assert.equal((await page.content()).includes('private-test-import-token'), false);
   await page.getByRole('article', { name: 'Imported test account', exact: true }).locator('.account-tile').click();
+  await page.locator('.inspector-manage').click();
   await page.getByRole('button', { name: '删除 Imported test account', exact: true }).click();
   await page.locator('#confirm-delete').click();
   await page.getByRole('article', { name: 'Imported test account' }).waitFor({ state: 'hidden' });
@@ -384,6 +388,7 @@ try {
   await page.getByRole('article', { name: 'New browser subscription' }).waitFor();
 
   await existingSummary.click();
+  await page.locator('.inspector-manage').click();
   await reauthorize.click();
   assert.equal(await page.locator('#oauth-name').inputValue(), 'Existing subscription');
   await page.locator('#oauth-start').click();
@@ -553,21 +558,28 @@ try {
   assert.equal(await existingSummary.locator('progress[data-window="short"]').getAttribute('value'), '62');
   assert.equal(await existingSummary.locator('progress[data-window="week"]').getAttribute('value'), '38');
   assert.match(await existingSummary.getAttribute('aria-description'), /5 小时剩余 62%.*周额度剩余 38%/);
-  assert.equal(await existingSummary.locator('.meter-arc').count(), 2);
+  assert.equal(await existingSummary.locator('.quota-bar progress').count(), 2);
   if ((await page.locator('#board-search').getAttribute('aria-expanded')) === 'true') await page.locator('#board-search').click();
   await page.evaluate(() => window.scrollTo(0, 0));
-  const board = page.locator('.account-board-activity');
-  await board.locator('#heatmap-grid button').first().waitFor();
-  assert.equal(await board.locator('#heatmap-grid button').count(), 365);
-  await board.locator('#board-today-tokens').filter({ hasText: '≥ 101,233' }).waitFor();
-  assert.equal(await board.locator(`#heatmap-grid button[data-date="${todayKey}"]`).getAttribute('data-tokens'), '101233');
+  const inspector = page.locator('#account-inspector');
+  const callsBeforeSelection = calls.length;
+  await existingSummary.click();
+  assert.equal(await existingSummary.getAttribute('aria-pressed'), 'true');
+  await inspector.locator('#inspector-token').filter({ hasText: '≥ 1,234' }).waitFor();
+  assert.match(await inspector.textContent(), /5 小时62%.*周额度38%.*4 次请求 · 1 次未计量/);
+  assert.equal(await inspector.locator('output').count(), 0);
+  assert.equal(await page.locator('#account-tile-dialog').count(), 0);
+  assert.equal(calls.length, callsBeforeSelection, 'Selecting a tile uses the already loaded summary.');
   const cardBounds = await page.locator('#accounts-body').boundingBox();
-  const chartBounds = await board.boundingBox();
-  assert.ok(chartBounds.y >= cardBounds.y + cardBounds.height, 'The overall calendar sits beneath the account tiles.');
-  await board.locator('#heatmap-range').selectOption('90');
-  await page.waitForFunction(() => document.querySelectorAll('.account-board-activity #heatmap-grid button').length === 90);
-  await board.locator('#heatmap-range').selectOption('365');
-  await page.waitForFunction(() => document.querySelectorAll('.account-board-activity #heatmap-grid button').length === 365);
+  const detailBounds = await inspector.boundingBox();
+  assert.ok(detailBounds.x >= cardBounds.x + cardBounds.width, 'Desktop selection belongs beside the tiles.');
+  assert.equal(await page.locator('#heatmap-grid').count(), 0, 'Heatmap belongs to usage only.');
+  await page.locator('[data-view="usage"]').click();
+  await page.locator('#heatmap-grid button').first().waitFor();
+  assert.equal(await page.locator(`#heatmap-grid button[data-date="${todayKey}"]`).getAttribute('data-tokens'), '101233');
+  await page.locator('[data-view="accounts"]').click();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.setViewportSize({ width: 1220, height: 680 });
   await screenshot('square-account-board');
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot('square-account-board-mobile');
@@ -584,7 +596,7 @@ try {
   assert.equal(await page.locator('#accounts-body').getAttribute('data-density'), 'large');
   assert.match(await existingSummary.textContent(), /test@example.com/);
   assert.match(await existingSummary.getAttribute('aria-description'), /5 小时剩余 62%.*周额度剩余 38%/);
-  assert.equal(await existingSummary.locator('.meter-arc').count(), 2);
+  assert.equal(await existingSummary.locator('.quota-bar progress').count(), 2);
   assert.match(await existingSummary.getAttribute('aria-description'), /4 次请求，1 次未计量/);
   assert.equal(await existingSummary.locator('.rich-usage').textContent(), '4');
   assert.doesNotMatch(await page.locator('#accounts-body').textContent(), /已启用|今日 Token|暂无记录|密钥与 2FA/);
@@ -608,6 +620,7 @@ try {
   assert.equal(await page.locator('#accounts-body article').count(), 2);
   await existingSummary.focus();
   await page.keyboard.press('Enter');
+  await page.locator('.inspector-manage').click();
   const card = existing.getByRole('group', { name: '账号概览' });
   await card.waitFor();
   await page.locator('#snapshot-tokens').filter({hasText: '≥ 1,234'}).waitFor();
@@ -632,6 +645,7 @@ try {
   await page.locator('#account-tile-dialog').waitFor({ state: 'detached' });
   assert.equal(await page.locator('output').count(), 0);
   await existingSummary.click();
+  await page.locator('.inspector-manage').click();
   await card.waitFor();
   assert.equal(await cardSecret.count(), 0);
   await twoClick('打开本机保险库');
@@ -652,6 +666,7 @@ try {
   await channels.getByRole('button', { name: /^Antigravity/ }).click();
   const inherited = page.getByRole('article', { name: 'demo-one@example.test', exact: true });
   await inherited.locator('.account-tile').click();
+  await page.locator('.inspector-manage').click();
   await inherited.getByRole('group', { name: '账号概览' }).waitFor();
   assert.equal(await page.locator('#snapshot-tokens').textContent(), '无用量数据');
   assert.equal(await cardSecret.count(), 0);
