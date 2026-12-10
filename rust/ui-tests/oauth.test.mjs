@@ -319,7 +319,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('#kind-filter').selectOption('api_key');
   assert.equal(await page.locator('#accounts-body article').count(), 1);
-  assert.match(await createdCard.textContent(), /Antigravity/);
+  assert.match(await createdCard.locator(".account-tile").getAttribute("aria-description"), /Antigravity/);
   await createdCard.locator('.account-tile').click();
   await page.locator('#account-tile-dialog').getByRole('button', { name: '改渠道', exact: true }).click();
   await page.locator('#account-channel').selectOption('');
@@ -535,6 +535,7 @@ try {
   await page.locator('#refresh').click();
   await existing.locator('.account-tile').filter({ hasText: '≥1,234' }).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
+  assert.doesNotMatch(await page.locator('#accounts-body').textContent(), /剩余额度|今日 Token|API Key 接入|OAuth 账号/);
   await screenshot('square-account-board');
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot('square-account-board-mobile');
@@ -552,7 +553,9 @@ try {
   assert.match(await existingSummary.textContent(), /test@example.com/);
   assert.match(await existingSummary.textContent(), /5 小时62%/);
   assert.match(await existingSummary.textContent(), /7 天38%/);
-  assert.match(await existingSummary.textContent(), /4 次请求 · 1 次未计量/);
+  assert.match(await existingSummary.getAttribute('aria-description'), /4 次请求，1 次未计量/);
+  assert.equal(await existingSummary.locator('.rich-usage small').textContent(), '4');
+  assert.doesNotMatch(await page.locator('#accounts-body').textContent(), /已启用|今日 Token|暂无记录|密钥与 2FA/);
   assert.equal(await page.locator('#accounts-body output').count(), 0);
   assert.ok(!(await page.locator('#accounts-body').textContent()).includes('sample-not-a-real-password'));
   assert.equal(calls.length, dataCallsBeforeToggle);

@@ -14,7 +14,8 @@ import {
   KeyRound,
   LayoutGrid,
   PanelsTopLeft,
-  LockKeyhole,
+  Gauge,
+  Layers2,
   LogOut,
   Plus,
   RefreshCw,
@@ -351,26 +352,32 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
               {view === "accounts" && <>
               <button
                 id="import-codex"
+                title="导入 Codex 账户"
+                aria-label="导入 Codex 账户"
                 className="secondary"
                 onClick={() => setDialog("import")}
               >
                 <ArrowDownToLine size={16} />
-                导入 Codex 账户
+                导入
               </button>
               <button
                 id="add-account"
+                title="添加 API Key"
+                aria-label="添加 API Key"
                 onClick={() => setDialog("add")}
               >
                 <KeyRound size={16} />
-                添加 API Key
+                API Key
               </button>
-              <button id="login-codex" className="secondary" onClick={() => openOAuth()}>
+              <button id="login-codex" title="登录 Codex" aria-label="登录 Codex" className="secondary" onClick={() => openOAuth()}>
                 <Plus size={17} />
-                登录 Codex
+                Codex
               </button>
               </>}
               <button
                 id="refresh"
+                title="刷新"
+                aria-label="刷新"
                 className="secondary"
                 disabled={busy}
                 onClick={() =>
@@ -380,7 +387,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                 }
               >
                 <RefreshCw size={16} className={busy ? "spin" : ""} />
-                刷新
+                {view !== "accounts" && "刷新"}
               </button>
             </div>}
           </div>
@@ -436,7 +443,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                         id="search"
                         type="search"
                         name="query"
-                        placeholder="搜索账号"
+                        placeholder="搜索"
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
                       />
@@ -606,43 +613,45 @@ function TileFace({ name, channel, kind, enabled, open, readOnly, quota, bucket,
   const kindText = readOnly ? "只读" : accountKindNames[kind];
   const knownTokens = bucket?.total_tokens == null ? undefined
     : `${bucket.unmetered_requests ? "≥" : ""}${num(bucket.total_tokens)}`;
-  const tokenCaption = readOnly ? "不提供用量" : bucket?.requests && !knownTokens ? "未计量" : "今日 Token";
   const quotaText = density === "large" && windows.length ? windows.map(window => `${window.label}剩余 ${Math.round(window.left)}%`).join("，")
     : remaining == null ? "额度未知" : `主要窗口剩余 ${remaining}%`;
-  const description = `${statusText}，${channelNames[channel]}，${kindText}，${quotaText}，${knownTokens ? `今日 Token ${knownTokens}` : "无已知用量"}${density === "large" && bucket ? `，${bucket.requests} 次请求` : ""}`;
+  const usageText = knownTokens ? `今日 Token ${knownTokens}` : readOnly ? "旧账号不提供用量" : bucket?.requests ? "Token 未计量" : "无已知用量";
+  const requestsText = density === "large" && bucket ? `，${bucket.requests} 次请求${bucket.unmetered_requests ? `，${bucket.unmetered_requests} 次未计量` : ""}` : "";
+  const description = `${statusText}，${channelNames[channel]}，${kindText}${density === "large" && email && email !== name ? `，${email}` : ""}，${quotaText}，${usageText}${requestsText}`;
+  const expanded = density === "large";
   return <button type="button" className="account-tile" data-tone={channel} onClick={open} aria-haspopup="dialog"
     aria-label={`打开账号详情：${name}`} aria-description={description}>
     <span className="tile-top">
       <ChannelMark id={channel} />
-      <span className={`tile-state ${enabled ? "" : "off"}`} aria-hidden="true"><i />{density === "large" && statusText}</span>
+      <span className="tile-signals">
+        {expanded && plan && <span className="tile-plan">{plan}</span>}
+        <span className={`tile-state ${enabled ? "" : "off"}`} title={statusText} aria-hidden="true"><i /></span>
+        <ArrowUpRight className="tile-arrow" size={16} aria-hidden="true" />
+      </span>
     </span>
     <span className="tile-identity">
       <strong title={name}>{name}</strong>
-      <span>{channelNames[channel]} <b>·</b> {kindText}{density === "large" && plan && <> <b>·</b> {plan}</>}</span>
-      {density === "large" && email && email !== name && <span className="tile-email">{email}</span>}
+      {expanded && email && email !== name && <span className="tile-email">{email}</span>}
     </span>
-    {density === "large" ? <>
-      <span className="rich-tile-data">
-        <span className="rich-metric">
-          <span className="rich-label"><Activity size={15} aria-hidden="true" /> 今日 Token <span>UTC</span></span>
-          <strong>{knownTokens ?? (readOnly ? "不提供" : bucket?.requests ? "未计量" : "暂无记录")}</strong>
-          {bucket && <small>{num(bucket.requests)} 次请求{bucket.unmetered_requests ? ` · ${num(bucket.unmetered_requests)} 次未计量` : ""}</small>}
-        </span>
-        <span className="rich-metric">
-          <span className="rich-label"><Zap size={15} aria-hidden="true" /> 剩余额度</span>
-          {windows.length ? windows.map(window => <span className="tile-quota" key={window.index}>
-            <span>{window.label}<strong>{Math.round(window.left)}%</strong></span>
-            <progress value={window.left} max={100} aria-label={`${window.label}剩余额度`} />
-          </span>) : <small>{readOnly ? "旧账号目录不提供" : "暂无额度数据"}</small>}
-        </span>
+    {expanded ? <span className="rich-tile-data">
+      <span className="rich-metric rich-usage" title={usageText}>
+        <span className="rich-label"><Activity size={16} aria-hidden="true" />Token</span>
+        <strong>{knownTokens ?? "—"}</strong>
+        {bucket && <small title={requestsText.replace(/^，/, "")}><Layers2 size={13} aria-hidden="true" />{num(bucket.requests)}</small>}
       </span>
-      <span className="rich-footer"><LockKeyhole size={15} aria-hidden="true" />密钥与 2FA <ArrowUpRight size={15} aria-hidden="true" /></span>
-    </> : <span className="tile-data">
-      <span className="tile-quota">
-        <span>剩余额度 <strong>{remaining == null ? "—" : `${remaining}%`}</strong></span>
+      <span className="rich-metric rich-quota" title={quotaText}>
+        <span className="rich-label"><Gauge size={16} aria-hidden="true" />额度</span>
+        {windows.length ? windows.map(window => <span className="tile-quota" key={window.index}>
+          <span>{window.label}<strong>{Math.round(window.left)}%</strong></span>
+          <progress value={window.left} max={100} aria-label={`${window.label}剩余额度`} />
+        </span>) : <strong>—</strong>}
+      </span>
+    </span> : <span className="tile-data">
+      <span className="tile-quota" title={quotaText}>
+        <span><Gauge size={14} aria-hidden="true" /><strong>{remaining == null ? "—" : `${remaining}%`}</strong></span>
         {remaining == null ? <i className="tile-track" aria-hidden="true" /> : <progress value={primary?.left} max={100} aria-label="主要窗口剩余额度" />}
       </span>
-      <span className="tile-token"><span>{tokenCaption}</span><strong>{knownTokens ?? "—"}</strong><ArrowUpRight className="tile-arrow" size={15} aria-hidden="true" /></span>
+      <span className="tile-token" title={usageText}><Activity size={14} aria-hidden="true" /><strong>{knownTokens ?? "—"}</strong></span>
     </span>}
   </button>;
 }
