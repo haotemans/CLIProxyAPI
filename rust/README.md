@@ -111,6 +111,7 @@ Existing vault files open without conversion.
 In **账户管理**, choose a channel in the horizontal strip. Accounts appear
 as square tiles with channel-colored surfaces, separate quota rings and
 metered token totals.
+The board also shows a compact global Token calendar and today’s UTC totals.
 Choose **大卡** to show email (if available), request counts and quota windows
 on the board, or **小卡** for the compact grid. Neither mode reveals secrets
 or codes automatically. Open a tile for its detail dialog:

@@ -510,7 +510,7 @@ try {
   const exported = await readFile(await download.path());
   for (const secret of [passphrase, setupKey, '1111 2222', 'test-user@example.test']) assert.ok(!exported.includes(secret));
   await twoClick('确认文件已保存');
-  await page.locator('[data-view="accounts"]').click();
+  await page.locator('[data-view="proxy"]').click();
   await open2fa();
   assert.equal(await page.locator('.factor-row').count(), 0);
   assert.ok(!(await page.content()).includes('test-user@example.test'));
@@ -538,6 +538,7 @@ try {
     {key: 'existing', requests: 4, total_tokens: 1234, unmetered_requests: 1},
     {key: 'claude', requests: 1, total_tokens: 99999, unmetered_requests: 0},
   ], totals: {requests: 5, total_tokens: 101233, unmetered_requests: 1} };
+  dailyRows[dailyRows.length - 1] = {key: todayKey, requests: 5, total_tokens: 101233, unmetered_requests: 1};
   await page.locator('[data-view="accounts"]').click();
   await page.locator('#refresh').click();
   await existing.locator('.account-tile').filter({ hasText: '≥1,234' }).waitFor();
@@ -555,6 +556,18 @@ try {
   assert.equal(await existingSummary.locator('.meter-arc').count(), 2);
   if ((await page.locator('#board-search').getAttribute('aria-expanded')) === 'true') await page.locator('#board-search').click();
   await page.evaluate(() => window.scrollTo(0, 0));
+  const board = page.locator('.account-board-activity');
+  await board.locator('#heatmap-grid button').first().waitFor();
+  assert.equal(await board.locator('#heatmap-grid button').count(), 365);
+  await board.locator('#board-today-tokens').filter({ hasText: '≥ 101,233' }).waitFor();
+  assert.equal(await board.locator(`#heatmap-grid button[data-date="${todayKey}"]`).getAttribute('data-tokens'), '101233');
+  const cardBounds = await page.locator('#accounts-body').boundingBox();
+  const chartBounds = await board.boundingBox();
+  assert.ok(chartBounds.y >= cardBounds.y + cardBounds.height, 'The overall calendar sits beneath the account tiles.');
+  await board.locator('#heatmap-range').selectOption('90');
+  await page.waitForFunction(() => document.querySelectorAll('.account-board-activity #heatmap-grid button').length === 90);
+  await board.locator('#heatmap-range').selectOption('365');
+  await page.waitForFunction(() => document.querySelectorAll('.account-board-activity #heatmap-grid button').length === 365);
   await screenshot('square-account-board');
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot('square-account-board-mobile');

@@ -51,15 +51,18 @@ function tokenLabel(day: CalendarDay) {
 export function ActivityHeatmap({
   api,
   revision,
+  variant = "full",
 }: {
   api: Api;
   revision: number;
+  variant?: "full" | "board";
 }) {
-  const [range, setRange] = useState<Range>(365);
+  const board = variant === "board";
+  const [range, setRange] = useState<Range>(() => board && window.matchMedia("(max-width: 740px)").matches ? 90 : 365);
   const [data, setData] = useState<ActivityData>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
-  const [selected, setSelected] = useState(364);
+  const [selected, setSelected] = useState(range - 1);
   const [hovered, setHovered] = useState<number>();
   const scroll = useRef<HTMLDivElement>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -70,7 +73,7 @@ export function ActivityHeatmap({
     const start = Math.floor(now / DAY) * DAY - (range - 1) * DAY;
     const query = new URLSearchParams({
       from: String(start),
-      to: String(now),
+      to: String(Math.max(now, start + 1)),
       group_by: "day",
     });
     setData(undefined);
@@ -204,7 +207,7 @@ export function ActivityHeatmap({
 
   const preview = data?.days[hovered ?? selected];
   return (
-    <div className="heatmap-stage">
+    <div className="heatmap-stage" data-layout={variant}>
       <section
         id="activity-heatmap"
         className="activity-heatmap"
@@ -212,7 +215,7 @@ export function ActivityHeatmap({
       >
         <div className="heatmap-heading">
           <h2 id="heatmap-title">
-            {data ? <><strong id="heatmap-total">{num(data.total)}</strong>{data.total === null ? " Token" : data.unmetered ? " Token 已计量" : " Token 消耗"}</> : "Token 消耗"}
+            {board ? <>Token 活动 <small>全部账号</small></> : data ? <><strong id="heatmap-total">{num(data.total)}</strong>{data.total === null ? " Token" : data.unmetered ? " Token 已计量" : " Token 消耗"}</> : "Token 消耗"}
           </h2>
           <div className="heatmap-range">
             <label className="visually-hidden" htmlFor="heatmap-range">热力图范围</label>
@@ -350,7 +353,7 @@ export function ActivityHeatmap({
                 </div>
               </figcaption>
             </figure>
-            {data.requests === 0 && (
+            {!board && data.requests === 0 && (
               <p className="heatmap-empty">暂无调用。</p>
             )}
           </>

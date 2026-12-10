@@ -505,6 +505,12 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                   )}
                 </div>
               </div>
+              {totalAccounts > 0 && (
+                <div className="account-board-activity">
+                  <ActivityHeatmap api={api} revision={revision} variant="board" />
+                  <BoardToday today={revision ? today : undefined} onUsage={() => setView("usage")} />
+                </div>
+              )}
             </section>
           )}
           {view === "usage" && (
@@ -557,6 +563,24 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
       )}
     </div>
   );
+}
+
+function BoardToday({ today, onUsage }: { today?: Summary; onUsage: () => void }) {
+  const totals = today?.totals;
+  const measured = totals?.total_tokens;
+  const requests = totals?.requests;
+  const missing = totals?.unmetered_requests ?? 0;
+  // A completed summary with no requests means zero usage. A request without a token count is unknown.
+  const tokens = measured == null ? requests === 0 ? "0" : "—" : `${missing ? "≥ " : ""}${num(measured)}`;
+  return <section className="board-today" aria-labelledby="board-today-title">
+    <h2 id="board-today-title">今日 <small>UTC</small></h2>
+    <dl>
+      <div><dt>Token</dt><dd id="board-today-tokens" title={missing ? `${missing} 次请求未计量` : undefined}>{tokens}</dd></div>
+      <div><dt>请求</dt><dd>{requests == null ? "—" : num(requests)}</dd></div>
+    </dl>
+    {missing > 0 && <small className="board-today-missing">{num(missing)} 次未计量</small>}
+    <button type="button" className="ghost" onClick={onUsage}>用量明细 <ArrowUpRight size={15} aria-hidden="true" /></button>
+  </section>;
 }
 
 function Metric({
