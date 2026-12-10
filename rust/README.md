@@ -108,7 +108,9 @@ account and its first method. A labeled authenticator link must match the
 selected account; this prevents attaching another account's code by mistake.
 Existing vault files open without conversion.
 
-In **账户管理**, expand an account in its channel to see its overview:
+In **账户管理**, choose a channel in the horizontal strip. Accounts appear
+as square tiles with their metadata, primary quota and metered token totals.
+Open a tile for its compact detail dialog:
 a masked local secret, an on-demand authenticator code, remaining quota
 windows, and today's metered tokens (UTC). Open or unlock the local vault
 there to attach an existing vault account or add a new secret or factor.
@@ -116,7 +118,7 @@ Existing encrypted bindings are preserved. The standalone **两步验证** page
 is for organizing vault records, not for routing metrics.
 
 A manually entered **本机密钥 / 密码** is saved only to the encrypted vault;
-the proxy API key is never fetched or displayed. Closing or switching cards
+the proxy API key is never fetched or displayed. Closing the account dialog or switching accounts
 locks the view, and a revealed local password is masked after 20 seconds.
 The quota and usage belong to the expanded routing account, not to its
 linked vault identity. Inventory-only rows from the old CLIProxyAPI folder

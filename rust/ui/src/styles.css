@@ -3035,3 +3035,116 @@
     .inline-account-overview .snapshot-grid { grid-template-columns: minmax(0, 1fr); }
   }
 }
+
+@layer routedeck {
+  .page-heading.tile-header { align-items: center; flex-wrap: wrap; margin-block-end: 0.85rem; }
+  .tile-header .heading-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }
+  .tile-header .heading-actions #add-account { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .tile-header .heading-actions #add-account:hover:not(:disabled) { background: var(--accent-hover); }
+  .tile-deck .channel-workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7rem; }
+  .tile-deck .channel-rail { padding: 0.24rem; border-radius: 0.85rem; }
+  .tile-deck .channel-strip {
+    display: flex;
+    flex-flow: row nowrap;
+    gap: 0.26rem;
+    overflow-x: auto;
+    padding: 0.24rem;
+    scrollbar-width: thin;
+    scroll-padding-inline: 0.35rem;
+  }
+  .tile-deck .channel-strip button {
+    display: flex;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-block-size: 2.75rem;
+    padding-inline: 0.58rem;
+    white-space: nowrap;
+  }
+  .tile-deck .channel-content {
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
+  .tile-deck .channel-content > .filters {
+    padding: 0 0 0.55rem;
+    margin-block-end: 0.3rem;
+    border: 0;
+  }
+  .tile-deck .channel-content .search-field { max-inline-size: 24rem; }
+  .tile-deck .channel-content :is(input[type="search"], select) {
+    box-sizing: border-box;
+    min-block-size: 2.75rem;
+    padding-block: 0;
+  }
+  .account-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.35rem), 1fr));
+    gap: 0.65rem;
+  }
+  .tile-card { min-inline-size: 0; container: account-tile / inline-size; }
+  .account-tile {
+    box-sizing: border-box;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.3rem;
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: 0;
+    aspect-ratio: 1;
+    overflow: hidden;
+    padding: 0.58rem;
+    border: 1px solid #dedde8;
+    border-radius: 0.96rem;
+    background: #fff;
+    color: #26243a;
+    text-align: start;
+    font-weight: 600;
+  }
+  .account-tile:hover:not(:disabled) { border-color: #8270bd; background: #fcfbff; }
+  .account-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tile-top, .tile-token { display: flex; align-items: center; justify-content: space-between; gap: 0.2rem; }
+  .account-tile .channel-mark { inline-size: 1.75rem; block-size: 1.75rem; border-radius: 0.54rem; }
+  .tile-state { display: inline-flex; place-items: center; padding: 0.37rem; border-radius: 50%; background: #eaf5ee; color: #267150; }
+  .tile-state.off { background: #efeff4; color: #677086; }
+  .tile-state i { background: currentColor; inline-size: 0.38rem; block-size: 0.38rem; border-radius: 50%; }
+  .tile-state.off i { border-radius: 0.05rem; }
+  .tile-identity { align-self: center; min-inline-size: 0; display: grid; }
+  .tile-identity strong, .tile-identity > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile-identity strong { font-size: 0.87rem; line-height: 1.25; }
+  .tile-identity > span, .tile-data { color: #575a6d; font-size: 0.68rem; }
+  .tile-identity b { font-weight: inherit; }
+  .tile-data { display: grid; min-inline-size: 0; gap: 0.26rem; line-height: 1.2; }
+  .tile-quota { display: grid; gap: 0.18rem; }
+  .tile-quota > span { display: flex; justify-content: space-between; gap: 0.2rem; }
+  .tile-track, .tile-quota progress { display: block; inline-size: 100%; block-size: 0.23rem; border: 0; border-radius: 1rem; background: #edeaf3; }
+  .tile-quota progress { appearance: none; }
+  .tile-quota progress::-webkit-progress-bar { background: #edeaf3; border-radius: 1rem; }
+  .tile-quota progress::-webkit-progress-value { background: var(--mark-ink, #6951aa); border-radius: 1rem; }
+  .tile-quota progress::-moz-progress-bar { background: var(--mark-ink, #6951aa); border-radius: 1rem; }
+  .tile-token strong { min-inline-size: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; margin-inline-start: auto; }
+  .tile-data strong { color: #343149; font-variant-numeric: tabular-nums; }
+  .tile-arrow { color: #645298; flex-shrink: 0; }
+  #account-tile-dialog { inline-size: min(34rem, calc(100% - 1.2rem)); }
+  #account-tile-dialog .dialog-heading > div { min-inline-size: 0; overflow-wrap: anywhere; }
+  #account-tile-dialog .account-expanded { padding: 0; border: 0; }
+  #account-tile-dialog .card-body { min-block-size: 0; }
+  #account-tile-dialog .snapshot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (width < 760px) {
+    .tile-header .heading-actions { justify-content: flex-start; }
+    .tile-header .heading-actions button { min-inline-size: 0; }
+  }
+  @container account-deck (width < 24rem) {
+    .account-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @container account-tile (width < 8.75rem) {
+    .account-tile { padding: 0.45rem; border-radius: 0.78rem; }
+    .tile-identity strong { font-size: 0.78rem; }
+    .account-tile .channel-mark { inline-size: 1.5rem; block-size: 1.5rem; }
+    .tile-arrow { display: none; }
+  }
+  @media (forced-colors: active) {
+    .tile-state i { border: 1px solid CanvasText; }
+    .account-tile:hover:not(:disabled) { border-color: Highlight; }
+  }
+}

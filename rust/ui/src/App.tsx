@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, MouseEvent, ReactNode, ToggleEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import {
   Activity,
   ArrowDownToLine,
   ArrowRight,
   Check,
-  ChevronDown,
+  ArrowUpRight,
+  X,
   Fingerprint,
   Globe2,
   Code2,
@@ -23,7 +24,7 @@ import {
   Trash2,
   Zap,
 } from "lucide-react";
-import type { Account, Api, AccountKind, Capabilities, Channel, LegacyAccount, LegacyInventory, Summary } from "./types";
+import type { Account, Api, AccountKind, Bucket, Capabilities, Channel, LegacyAccount, LegacyInventory, Summary } from "./types";
 import {
   accountKindNames,
   channelNames,
@@ -32,7 +33,6 @@ import {
   isOAuth,
   makeApi,
   message,
-  providerNames,
 } from "./types";
 import { AccountDialog, APIKeyChannelDialog, DeleteDialog, ImportDialog } from "./Dialogs";
 import { OAuthDialog } from "./OAuthDialog";
@@ -213,11 +213,12 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   const refresh = useCallback(async () => {
     const version = ++request.current;
     setBusy(true);
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
+    const now = Date.now();
+    const start = Math.floor(now / 86400000) * 86400000;
     const params = new URLSearchParams({
-      from: String(start.getTime()),
-      to: String(Date.now()),
+      from: String(start),
+      to: String(Math.max(start + 1, now)),
+      group_by: "auth_file",
     });
     void api<LegacyInventory>("/accounts/legacy-inventory").then(
       (value) => {
@@ -266,11 +267,6 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
     return {
       id,
       total: native.length + readOnly.length,
-      kinds: kinds.map((kind) => ({
-        kind,
-        total: native.filter((account) => accountKind(account) === kind).length
-          + readOnly.filter((account) => legacyKind(account) === kind).length,
-      })),
       native: native.filter((account) =>
         (!kind || accountKind(account) === kind) && stateMatches(account.enabled) &&
         [account.name, account.note, account.codex?.email ?? "", ...account.models]
@@ -293,6 +289,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
         ? `有 ${inventory.skipped} 个文件无法读取或识别，未计入渠道数量。`
         : "";
   const enabled = [...accounts, ...legacy].filter((account) => account.enabled).length;
+  const tokenRows = new Map(today.rows.map(row => [row.key, row]));
   const routable = accounts.filter(
     (account) => account.enabled && !isOAuth(account),
   ).length;
@@ -343,9 +340,30 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
       </aside>
       <main id="content" tabIndex={-1} className="main-content">
         <div className="page-content">
-          <div className="page-heading deck-hero">
+          <div className={`page-heading deck-hero ${view === "accounts" ? "tile-header" : ""}`}>
             <h1 id="page-title">{titles[view]}</h1>
             {view !== "twofactor" && <div className="heading-actions">
+              {view === "accounts" && <>
+              <button
+                id="import-codex"
+                className="secondary"
+                onClick={() => setDialog("import")}
+              >
+                <ArrowDownToLine size={16} />
+                导入 Codex 账户
+              </button>
+              <button
+                id="add-account"
+                onClick={() => setDialog("add")}
+              >
+                <KeyRound size={16} />
+                添加 API Key
+              </button>
+              <button id="login-codex" className="secondary" onClick={() => openOAuth()}>
+                <Plus size={17} />
+                登录 Codex
+              </button>
+              </>}
               <button
                 id="refresh"
                 className="secondary"
@@ -361,7 +379,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
               </button>
             </div>}
           </div>
-          {(view === "accounts" || view === "proxy") && <section className={view === "accounts" ? "metrics account-metrics" : "metrics"} aria-label="今日概览">
+          {view === "proxy" && <section className="metrics" aria-label="今日概览">
             <Metric
               icon={<LayoutGrid />}
               label="全部账户"
@@ -387,41 +405,13 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
             />
           </section>}
           {view === "accounts" && (
-            <section id="accounts-view" className="account-deck" aria-labelledby="accounts-heading">
-              <div className="section-heading">
-                <div>
-                  <h2 id="accounts-heading">
-                    渠道与账号
-                  </h2>
-                </div>
-                <div className="actions">
-                  <button
-                    id="import-codex"
-                    className="secondary"
-                    onClick={() => setDialog("import")}
-                  >
-                    <ArrowDownToLine size={16} />
-                    导入 Codex 账户
-                  </button>
-                  <button
-                    id="add-account"
-                    onClick={() => setDialog("add")}
-                  >
-                    <KeyRound size={16} />
-                    添加 API Key
-                  </button>
-                  <button id="login-codex" className="secondary" onClick={() => openOAuth()}>
-                    <Plus size={17} />
-                    登录 Codex
-                  </button>
-                </div>
-              </div>
+            <section id="accounts-view" className="account-deck tile-deck" aria-labelledby="accounts-heading">
+              <h2 id="accounts-heading" className="visually-hidden">渠道与账号</h2>
               <div className="channel-workspace">
                 <div className="channel-rail">
-                  <p aria-hidden="true">渠道</p>
                   <div className="channel-strip" role="group" aria-label="按渠道查看账号">
                     <button type="button" className="secondary" aria-controls="accounts-body" aria-pressed={channel === "all"} onClick={() => setChannel("all")}>
-                      <ChannelMark id="all" />全部渠道 <span className="channel-count">{totalAccounts}</span>
+                      <ChannelMark id="all" />全部 <span className="channel-count">{totalAccounts}</span>
                     </button>
                     {groups.map(({ id, total }) => (
                       <button key={id} type="button" className="secondary" aria-controls="accounts-body" aria-pressed={channel === id} onClick={() => setChannel(id)}>
@@ -474,43 +464,17 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                   {inventoryNote && (channel === "antigravity" || inventory?.configured || inventoryUnavailable) && (
                     <p className="channel-inventory-note">{inventoryNote}</p>
                   )}
-                  <div id="accounts-body" className="channel-results" data-channel={channel}>
-                    {activeGroups.filter((group) => group.native.length || group.readOnly.length).map((group) => (
-                      <section key={group.id} aria-labelledby={`channel-${group.id}`}>
-                        <h3 id={`channel-${group.id}`} className="channel-heading">
-                          <ChannelMark id={group.id} />
-                          {channelNames[group.id]} <span className="count-label">{group.total} 个账号</span>
-                        </h3>
-                        {group.kinds.map(({ kind, total }) => {
-                          const native = group.native.filter((account) => accountKind(account) === kind);
-                          const readOnly = group.readOnly.filter((account) => legacyKind(account) === kind);
-                          if (!native.length && !readOnly.length) return null;
-                          return (
-                            <section className="credential-section" key={kind} aria-labelledby={`channel-${group.id}-${kind}`}>
-                              <h4 id={`channel-${group.id}-${kind}`}><span className="credential-mark" aria-hidden="true">{kind === "oauth" ? <ShieldCheck size={15} /> : kind === "api_key" ? <KeyRound size={15} /> : <Server size={15} />}</span>{accountKindNames[kind]} <span className="count-label">{total}</span></h4>
-                              <div className="account-grid">
-                                {native.map((account) => (
-                                  <AccountCard
-                                    key={account.id}
-                                    account={account}
-                                    api={api}
-                                    refresh={refresh}
-                                    notify={setNotice}
-                                    authorize={openOAuth}
-                                    editChannel={setEditingChannel}
-                                    remove={setDeleting}
-                                    selectOverview={selectOverview}
-                                  />
-                                ))}
-                                {readOnly.map((account, index) => (
-                                  <LegacyAccountCard key={`${account.name}-${index}`} account={account} selectOverview={selectOverview} />
-                                ))}
-                              </div>
-                            </section>
-                          );
-                        })}
-                      </section>
-                    ))}
+                  <div id="accounts-body" className="account-tiles" data-channel={channel}>
+                    {activeGroups.flatMap(group => [
+                      ...group.native.map(account => (
+                        <AccountCard key={account.id} account={account} bucket={tokenRows.get(account.id)}
+                          api={api} refresh={refresh} notify={setNotice} authorize={openOAuth}
+                          editChannel={setEditingChannel} remove={setDeleting} selectOverview={selectOverview} />
+                      )),
+                      ...group.readOnly.map((account, index) => (
+                        <LegacyAccountCard key={`legacy:${group.id}:${account.name}:${index}`} account={account} selectOverview={selectOverview} />
+                      )),
+                    ])}
                   </div>
                   {!visibleCount && (channel !== "antigravity" || inventory?.configured || groupTotal > 0) && (
                     <div id="account-empty" className="empty">
@@ -597,60 +561,74 @@ function Metric({
   );
 }
 
-function AccountStatus({ enabled, managementOnly = false }: { enabled: boolean; managementOnly?: boolean }) {
-  return (
-    <span className={`pill ${enabled ? "" : "off"}`}>
-      <i />{enabled ? (managementOnly ? "仅管理" : "已启用") : "已停用"}
-    </span>
-  );
-}
-
 type SelectOverview = (target: InlineAccount, node: HTMLDivElement | null) => void;
 
-function useOverview(target: InlineAccount, select: SelectOverview) {
-  const slot = useRef<HTMLDivElement>(null);
-  const latest = useRef(target);
+function useOverview({ id, legacyCredential }: InlineAccount, select: SelectOverview) {
+  return useCallback((node: HTMLDivElement | null) => select({ id, legacyCredential }, node), [id, legacyCredential, select]);
+}
+
+function TileDetails({ name, info, children, onClose }: { name: string; info: string; children: ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    latest.current = target;
-  }, [target]);
-  useEffect(() => () => select(latest.current, null), [target.id, select]);
-  return {
-    slot,
-    onSummaryClick: (event: MouseEvent<HTMLElement>) => {
-      const details = event.currentTarget.parentElement;
-      if (details instanceof HTMLDetailsElement && details.open) select(target, null);
-    },
-    onToggle: (event: ToggleEvent<HTMLDetailsElement>) => {
-      if (event.target === event.currentTarget) select(target, event.currentTarget.open ? slot.current : null);
-    },
-  };
+    const modal = ref.current;
+    if (modal && !modal.open) modal.showModal();
+  }, []);
+  return <dialog id="account-tile-dialog" aria-labelledby="tile-title" ref={ref} onClose={onClose}>
+    <header className="dialog-heading">
+      <div><h2 id="tile-title">{name}</h2><p className="muted">{info}</p></div>
+      <button type="button" className="icon-button" aria-label="关闭账号详情" autoFocus onClick={() => ref.current?.close()}><X size={20} /></button>
+    </header>
+    {children}
+  </dialog>;
+}
+
+function TileFace({ name, channel, kind, enabled, open, readOnly, quota, bucket }: {
+  name: string; channel: Channel; kind: AccountKind; enabled: boolean; open: () => void;
+  readOnly?: boolean; quota?: number; bucket?: Bucket;
+}) {
+  const knownTokens = bucket?.total_tokens == null ? undefined
+    : `${bucket.unmetered_requests ? "≥" : ""}${num(bucket.total_tokens)}`;
+  const tokenCaption = readOnly ? "不提供用量" : bucket?.requests && !knownTokens ? "未计量" : "今日 Token";
+  const description = `${enabled ? "已启用" : "已停用"}，${channelNames[channel]}，${readOnly ? "只读" : accountKindNames[kind]}，${quota == null ? "额度未知" : `主要窗口剩余 ${quota}%`}，${knownTokens ? `今日 Token ${knownTokens}` : "无已知用量"}`;
+  return <button type="button" className="account-tile" data-tone={channel} onClick={open} aria-haspopup="dialog"
+    aria-label={`打开账号详情：${name}`} aria-description={description}>
+    <span className="tile-top">
+      <ChannelMark id={channel} />
+      <span className={`tile-state ${enabled ? "" : "off"}`} aria-label={enabled ? "已启用" : "已停用"}><i /></span>
+    </span>
+    <span className="tile-identity">
+      <strong title={name}>{name}</strong>
+      <span>{channelNames[channel]} <b>·</b> {readOnly ? "只读" : accountKindNames[kind]}</span>
+    </span>
+    <span className="tile-data">
+      <span className="tile-quota">
+        <span>剩余额度 <strong>{quota == null ? "—" : `${quota}%`}</strong></span>
+        {quota == null ? <i className="tile-track" aria-hidden="true" /> : <progress value={quota} max={100} aria-label="主要窗口剩余额度" />}
+      </span>
+      <span className="tile-token"><span>{tokenCaption}</span><strong>{knownTokens ?? "—"}</strong><ArrowUpRight className="tile-arrow" size={15} aria-hidden="true" /></span>
+    </span>
+  </button>;
 }
 
 function LegacyAccountCard({ account, selectOverview }: { account: LegacyAccount; selectOverview: SelectOverview }) {
   const label = account.email ?? account.name;
-  const { slot, onToggle, onSummaryClick } = useOverview({
+  const [open, setOpen] = useState(false);
+  const kind = legacyKind(account);
+  const slot = useOverview({
     id: `legacy:${JSON.stringify([account.provider, account.name, account.email ?? ""])}`,
-    legacyCredential: accountKindNames[legacyKind(account)],
+    legacyCredential: accountKindNames[kind],
   }, selectOverview);
   return (
-    <article className="account-card inherited-account" aria-label={label}>
-      <details name="account-overview" className="account-details" onToggle={onToggle}>
-        <summary className="account-row" onClick={onSummaryClick}>
-          <ChevronDown className="account-chevron" size={16} aria-hidden="true" />
-          <span className="account-identity">
-            <strong>{label}</strong>
-            <span>旧 CLIProxyAPI · 只读</span>
-          </span>
-          <AccountStatus enabled={account.enabled} />
-        </summary>
-        <div className="account-expanded" ref={slot} />
-      </details>
+    <article className="tile-card inherited-account" aria-label={label} data-kind={kind}>
+      <TileFace name={label} channel={account.provider} kind={kind} enabled={account.enabled} readOnly open={() => setOpen(true)} />
+      {open && <TileDetails name={label} info="旧 CLIProxyAPI · 只读" onClose={() => setOpen(false)}><div ref={slot} /></TileDetails>}
     </article>
   );
 }
 
 function AccountCard({
   account,
+  bucket,
   api,
   refresh,
   notify,
@@ -660,6 +638,7 @@ function AccountCard({
   selectOverview,
 }: {
   account: Account;
+  bucket?: Bucket;
   api: Api;
   refresh: () => Promise<void>;
   notify: (value: string) => void;
@@ -669,14 +648,20 @@ function AccountCard({
   selectOverview: SelectOverview;
 }) {
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [actionError, setActionError] = useState("");
   const oauth = isOAuth(account);
-  const { slot, onToggle, onSummaryClick } = useOverview({ id: account.id }, selectOverview);
+  const slot = useOverview({ id: account.id }, selectOverview);
+  const used = account.quota?.rate_limit?.primary_window?.used_percent;
+  const quota = typeof used === "number" && Number.isFinite(used) ? Math.round(Math.max(0, Math.min(100, 100 - used))) : undefined;
   async function run(path: string, method = "POST", body = "{}") {
     setBusy(true);
+    setActionError("");
     try {
       await api(path, { method, body });
       await refresh();
     } catch (error) {
+      setActionError(message(error));
       notify(message(error));
     } finally {
       setBusy(false);
@@ -684,19 +669,10 @@ function AccountCard({
   }
   const path = `/accounts/${encodeURIComponent(account.id)}`;
   return (
-    <article
-      className={`account-card ${account.enabled ? "" : "disabled-card"}`}
-      aria-labelledby={`name-${account.id}`}
-    >
-      <details name="account-overview" className="account-details" onToggle={onToggle}>
-        <summary className="account-row" onClick={onSummaryClick}>
-          <ChevronDown className="account-chevron" size={16} aria-hidden="true" />
-          <span className="account-identity">
-            <strong id={`name-${account.id}`}>{account.name}</strong>
-            <span>{oauth ? (account.codex?.email ?? "邮箱未知") : providerNames[account.protocol]}</span>
-          </span>
-          <AccountStatus enabled={account.enabled} managementOnly={oauth} />
-        </summary>
+    <article className="tile-card" aria-label={account.name} data-kind={accountKind(account)}>
+      <TileFace name={account.name} channel={accountChannel(account)} kind={accountKind(account)} enabled={account.enabled}
+        quota={quota} bucket={bucket} open={() => { setActionError(""); setOpen(true); }} />
+      {open && <TileDetails name={account.name} info={account.codex?.email ?? channelNames[accountChannel(account)]} onClose={() => setOpen(false)}>
         <div className="account-expanded">
           <div ref={slot} />
           {account.note && <p className="account-note">{account.note}</p>}
@@ -788,8 +764,9 @@ function AccountCard({
               <Trash2 size={15} />
             </button>
           </div>
+          {actionError && <p className="error" role="alert">{actionError}</p>}
         </div>
-      </details>
+      </TileDetails>}
     </article>
   );
 }
