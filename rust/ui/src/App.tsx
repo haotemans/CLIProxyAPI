@@ -438,6 +438,9 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
           {view === "accounts" && (
             <section id="accounts-view" className="account-deck tile-deck" aria-labelledby="accounts-heading">
               <h2 id="accounts-heading" className="visually-hidden">渠道与账号</h2>
+              <div className="account-top-activity">
+                <ActivityHeatmap api={api} revision={revision} variant="board" onUsage={() => setView("usage")} />
+              </div>
               <div className="channel-workspace">
                 <div className="channel-rail">
                   <div className="channel-strip" role="group" aria-label="按渠道查看账号">

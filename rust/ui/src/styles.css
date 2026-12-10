@@ -3613,3 +3613,40 @@
     .light-app .account-tile[aria-pressed="true"] { border: 2px solid Highlight; }
   }
 }
+
+@layer routedeck {
+  .account-top-activity { margin-block: 0 0.72rem; min-inline-size: 0; }
+  .account-top-activity .heatmap-stage { min-inline-size: 0; padding: 0; margin: 0; }
+  .account-top-activity .activity-heatmap {
+    min-inline-size: 0; box-sizing: border-box; background: #fff;
+    border: 1px solid #dce1eb; border-radius: 0.86rem;
+    padding: 0.52rem 0.75rem;
+  }
+  .account-top-activity .heatmap-heading { align-items: center; margin-block: 0 0.24rem; gap: 0.32rem; }
+  .account-top-activity .heatmap-heading h2 { color: #232638; font-size: 0.88rem; font-weight: 750; }
+  .account-top-activity .heatmap-heading h2 small {
+    font-size: 0.66rem; font-weight: 500; color: #5b6477; margin-inline-start: 0.32rem;
+  }
+  .account-top-activity .heatmap-range { display: flex; align-items: center; gap: 0.32rem; }
+  .account-top-activity .heatmap-range select, .heatmap-open-usage { min-block-size: 2.1rem; font-size: 0.73rem; }
+  .heatmap-open-usage { padding-inline: 0.28rem; white-space: nowrap; }
+  .account-top-activity .heatmap-figure, .account-top-activity .heatmap-figure[data-range="90"] {
+    --heat-cell: clamp(0.66rem, 1vw, 0.86rem);
+    margin: 0; padding: 0; border: 0;
+  }
+  .account-top-activity .heatmap-scroll { padding: 0.22rem; scrollbar-width: thin; }
+  .account-top-activity :is(.heatmap-row,.heatmap-months,.heatmap-grid) { gap: 0.16rem; }
+  .account-top-activity .heatmap-day { box-sizing: border-box; padding: 0; }
+  .account-top-activity .heatmap-caption {
+    margin-block-start: 0.15rem; padding-block-start: 0.31rem; gap: 0.26rem 0.6rem;
+  }
+  .account-top-activity :is(#heatmap-detail,.heatmap-detail-value,.heatmap-legend) { font-size: 0.68rem; }
+  @media (max-width: 38rem) {
+    .account-top-activity .heatmap-legend { justify-content: flex-start; }
+    .account-top-activity .heatmap-heading h2 { font-size: 0.81rem; }
+    .account-top-activity .heatmap-heading h2 small { display: block; margin-inline-start: 0; }
+  }
+  @media (pointer: coarse) {
+    .account-top-activity .heatmap-figure, .account-top-activity .heatmap-figure[data-range="90"] { --heat-cell: 1.25rem; }
+  }
+}

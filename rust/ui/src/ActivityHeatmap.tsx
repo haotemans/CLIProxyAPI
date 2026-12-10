@@ -52,10 +52,12 @@ export function ActivityHeatmap({
   api,
   revision,
   variant = "full",
+  onUsage,
 }: {
   api: Api;
   revision: number;
   variant?: "full" | "board";
+  onUsage?: () => void;
 }) {
   const board = variant === "board";
   const [range, setRange] = useState<Range>(() => board && window.matchMedia("(max-width: 740px)").matches ? 90 : 365);
@@ -231,6 +233,7 @@ export function ActivityHeatmap({
               <option value="365">近一年</option>
               <option value="90">近 90 天</option>
             </select>
+            {board && onUsage && <button type="button" className="ghost heatmap-open-usage" onClick={onUsage}>用量明细</button>}
           </div>
         </div>
         {error ? (
