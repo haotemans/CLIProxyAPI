@@ -24,7 +24,7 @@ function sizeOfWindow(window: QuotaWindow, index: number) {
 export function quotaWindows(quota: Account["quota"]) {
   return [quota?.rate_limit?.primary_window, quota?.rate_limit?.secondary_window].map((window, index) => {
     if (!window || typeof window.used_percent !== "number" || !Number.isFinite(window.used_percent)) return null;
-    return { label: sizeOfWindow(window, index), left: Math.max(0, Math.min(100, 100 - window.used_percent)), seconds: window.limit_window_seconds, index };
+    return { label: sizeOfWindow(window, index), left: Math.max(0, Math.min(100, 100 - window.used_percent)), seconds: window.limit_window_seconds, resetAt: window.reset_at, index };
   }).filter(item => item !== null);
 }
 

@@ -14,6 +14,7 @@ import {
   LayoutGrid,
   PanelsTopLeft,
   Layers2,
+  Link2,
   LockKeyhole,
   LogOut,
   Plus,
@@ -625,7 +626,20 @@ function accountWindows(quota?: Account["quota"]) {
   }));
 }
 
-function AccountMeters({ quota }: { quota?: Account["quota"] }) {
+const resetFormat = new Intl.DateTimeFormat("zh-CN", {
+  month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+function QuotaReset({ timestamp }: { timestamp: number | null }) {
+  const date = timestamp == null ? undefined : new Date(timestamp);
+  if (!date || !Number.isFinite(date.getTime())) return <small className="quota-reset">重置时间未知</small>;
+  const past = date.getTime() <= Date.now();
+  return <small className="quota-reset" title={`本地时间：${date.toLocaleString("zh-CN")}`}>
+    <time dateTime={date.toISOString()}>{resetFormat.format(date)}</time> {past ? "已过 · 待刷新" : "重置"}
+  </small>;
+}
+
+function AccountMeters({ quota, showReset = false }: { quota?: Account["quota"]; showReset?: boolean }) {
   return accountWindows(quota).map(window => <span className="quota-bar" key={window.index}>
     <span><span className="quota-label">
       {window.seconds === 604800 ? <CalendarDays size={13} aria-hidden="true" /> : <Clock3 size={13} aria-hidden="true" />}
@@ -633,6 +647,7 @@ function AccountMeters({ quota }: { quota?: Account["quota"] }) {
     </span><strong>{Math.round(window.left)}%</strong></span>
     <progress value={window.left} max={100} data-window={window.seconds === 604800 ? "week" : "short"}
       aria-label={`${window.label}剩余百分比`} />
+    {showReset && <QuotaReset timestamp={window.resetAt} />}
   </span>);
 }
 
@@ -657,8 +672,8 @@ function AccountInspector({ account, legacy, bucket, refNode, opener, onManage, 
     </header>
     <div className="inspector-body">
       <section className="inspector-quota" aria-label="剩余额度">
-        <h4>剩余额度</h4>
-        {accountWindows(account?.quota).length ? <AccountMeters quota={account?.quota} /> : <p>未提供</p>}
+        <h4>剩余额度 {accountWindows(account?.quota).length > 0 && <small>本地时间</small>}</h4>
+        {accountWindows(account?.quota).length ? <AccountMeters quota={account?.quota} showReset /> : <p>未提供</p>}
       </section>
       <section className="inspector-usage" aria-label="今日用量">
         <h4>今日用量 <small>UTC</small></h4>
@@ -700,9 +715,9 @@ function TileDetails({ name, info, children, onClose }: { name: string; info: st
   </dialog>;
 }
 
-function TileFace({ name, channel, kind, enabled, onSelect, selected, readOnly, quota, bucket, density, email, plan }: {
+function TileFace({ name, channel, kind, enabled, onSelect, selected, readOnly, quota, bucket, density, email, plan, inPool }: {
   name: string; channel: Channel; kind: AccountKind; enabled: boolean; onSelect: () => void; selected: boolean;
-  readOnly?: boolean; quota?: Account["quota"]; bucket?: Bucket; density: Density; email?: string; plan?: string;
+  readOnly?: boolean; quota?: Account["quota"]; bucket?: Bucket; density: Density; email?: string; plan?: string; inPool?: boolean;
 }) {
   const windows = accountWindows(quota);
   const statusText = !enabled ? "已停用" : kind === "oauth" && !readOnly ? "仅管理" : "已启用";
@@ -713,7 +728,12 @@ function TileFace({ name, channel, kind, enabled, onSelect, selected, readOnly, 
     : "额度未知";
   const usageText = knownTokens ? `今日 Token ${knownTokens}` : readOnly ? "旧账号不提供用量" : bucket?.requests ? "Token 未计量" : "无已知用量";
   const requestsText = density === "large" && bucket ? `，${bucket.requests} 次请求${bucket.unmetered_requests ? `，${bucket.unmetered_requests} 次未计量` : ""}` : "";
-  const description = `${statusText}，${channelNames[channel]}，${kindText}${density === "large" && email && email !== name ? `，${email}` : ""}，${quotaText}，${usageText}${requestsText}`;
+  const routeLabel = inPool == null ? undefined : !enabled ? "中转已停用" : inPool ? "已加入中转合集" : "仅单账号 API";
+  const badge = routeLabel && <span className="tile-route" data-route={!enabled ? "off" : inPool ? "pool" : "single"} title={routeLabel} aria-hidden="true">
+    {!enabled ? <LockKeyhole size={13} /> : inPool ? <Layers2 size={13} /> : <Link2 size={13} />}
+    <span>{!enabled ? "停用" : inPool ? "合集" : "独立"}</span>
+  </span>;
+  const description = `${statusText}，${channelNames[channel]}，${kindText}${density === "large" && email && email !== name ? `，${email}` : ""}，${quotaText}，${usageText}${requestsText}${routeLabel ? `，${routeLabel}` : ""}`;
   const expanded = density === "large";
   const identity = <span className="tile-identity">
     <strong title={name}>{name}</strong>
@@ -729,13 +749,15 @@ function TileFace({ name, channel, kind, enabled, onSelect, selected, readOnly, 
       </span>
     </span>
     {identity}
-    <span className="magnet-meters" title={quotaText}><AccountMeters quota={quota} /></span>
+    <span className="magnet-meters" title={quotaText}><AccountMeters quota={quota} showReset={expanded} /></span>
     {expanded ? <span className="magnet-token" title={usageText}>
         <strong>{knownTokens ?? "—"}</strong><small>Token</small>
         {bucket && <small className="rich-usage" title={requestsText.replace(/^，/, "")}><Layers2 size={13} aria-hidden="true" />{num(bucket.requests)}</small>}
         {plan && <small className="tile-plan">{plan}</small>}
+        {badge}
       </span> : <span className="magnet-footer" title={usageText}>
       <span><Activity size={13} aria-hidden="true" /><strong>{knownTokens ?? "—"}</strong><small>Token</small></span>
+      {badge}
     </span>}
   </button>;
 }
@@ -803,7 +825,7 @@ function AccountCard({
   return (
     <article className="tile-card" aria-label={account.name} data-kind={accountKind(account)}>
       <TileFace name={account.name} channel={accountChannel(account)} kind={accountKind(account)} enabled={account.enabled}
-        density={density} quota={account.quota} bucket={bucket} email={account.codex?.email} plan={account.codex?.plan_type} onSelect={onSelect} selected={selected} />
+        density={density} quota={account.quota} bucket={bucket} inPool={oauth ? undefined : account.in_pool} email={account.codex?.email} plan={account.codex?.plan_type} onSelect={onSelect} selected={selected} />
       {open && <TileDetails name={account.name} info={account.codex?.email ?? channelNames[accountChannel(account)]} onClose={() => { setActionError(""); close(); }}>
         <div className="account-expanded">
           <div ref={slot} />

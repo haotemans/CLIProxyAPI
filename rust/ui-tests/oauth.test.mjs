@@ -173,6 +173,8 @@ try {
   await reauthorize.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.activeElement === document.querySelector(".inspector-manage"));
   assert.equal(await page.locator('.channel-strip button').first().locator('.channel-count').textContent(), '3');
+  assert.equal(await page.locator('#accounts-body .tile-route[data-route="pool"]').count(), 1);
+  assert.ok(await page.locator('#accounts-body .tile-route[data-route="off"]').count() >= 1);
   await screenshot('accounts-desktop');
   await page.locator('#board-search').click();
   assert.equal(await page.locator('#search').evaluate(el => el === document.activeElement), true);
@@ -677,6 +679,7 @@ try {
   assert.match(await existingSummary.getAttribute('aria-description'), /5 小时剩余 62%.*周额度剩余 38%/);
   assert.equal(await existingSummary.locator('.tile-kind').textContent(), 'OAuth');
   assert.equal(await existingSummary.locator('.quota-label svg').count(), 2);
+  assert.equal(await existingSummary.locator('time').count(), 0);
   assert.match(await existingSummary.getAttribute('aria-description'), /Codex/);
 
   assert.equal(await existingSummary.locator('.quota-bar progress').count(), 2);
@@ -689,6 +692,9 @@ try {
   await inspector.locator('#inspector-token').filter({ hasText: '≥ 1,234' }).waitFor();
   assert.match(await inspector.textContent(), /5 小时62%.*周额度38%.*4 次请求 · 1 次未计量/);
   assert.equal(await inspector.locator('output').count(), 0);
+  const expectedResetTimes = [accounts[0].quota.rate_limit.primary_window, accounts[0].quota.rate_limit.secondary_window].map(({reset_at}) => new Date(reset_at).toISOString());
+  assert.deepEqual(await inspector.locator('.quota-reset time').evaluateAll(nodes => nodes.map(node => node.dateTime)), expectedResetTimes);
+  assert.match(await inspector.locator('.inspector-quota').textContent(), /本地时间/);
   assert.equal(await page.locator('#account-tile-dialog').count(), 0);
   assert.equal(calls.length, callsBeforeSelection, 'Selecting a tile uses the already loaded summary.');
   const cardBounds = await page.locator('#accounts-body').boundingBox();
@@ -730,6 +736,7 @@ try {
   assert.equal(await existingSummary.locator('.quota-bar progress').count(), 2);
   assert.match(await existingSummary.getAttribute('aria-description'), /4 次请求，1 次未计量/);
   assert.equal(await existingSummary.locator('.rich-usage').textContent(), '4');
+  assert.deepEqual(await existingSummary.locator('.quota-reset time').evaluateAll(nodes => nodes.map(node => node.dateTime)), expectedResetTimes);
   assert.doesNotMatch(await page.locator('#accounts-body').textContent(), /已启用|今日 Token|暂无记录|密钥与 2FA/);
   assert.equal(await page.locator('#accounts-body output').count(), 0);
   assert.ok(!(await page.locator('#accounts-body').textContent()).includes('sample-not-a-real-password'));
@@ -854,12 +861,16 @@ try {
   assert.equal(xaiRequest.body.base_url, 'https://api.x.ai/v1');
   assert.ok(!(await page.content()).includes('synthetic-xai-key'));
   const poolInspector = page.locator('#account-inspector');
+  const grokTile = page.getByRole('article', { name: 'Grok API fixture', exact: true }).locator('.account-tile');
   await poolInspector.getByText('未加入中转合集', { exact: true }).waitFor();
+  assert.equal(await grokTile.locator('.tile-route').getAttribute('data-route'), 'single');
+  assert.match(await grokTile.getAttribute('aria-description'), /仅单账号 API/);
   await poolInspector.locator('.inspector-manage').click();
   const membership = page.getByRole('checkbox', { name: '加入中转合集' });
   assert.equal(await membership.isChecked(), false);
   await membership.click();
   await poolInspector.getByText('已加入中转合集', { exact: true }).waitFor();
+  assert.equal(await grokTile.locator('.tile-route').getAttribute('data-route'), 'pool');
   assert.equal(await membership.isChecked(), true);
   await membership.click();
   await poolInspector.getByText('未加入中转合集', { exact: true }).waitFor();
