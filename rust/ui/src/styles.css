@@ -3255,3 +3255,25 @@
     .card-density button[aria-pressed="true"] { border-color: Highlight; text-decoration: underline; }
   }
 }
+
+@layer routedeck {
+  .channel-logo-alpha { mask-type: alpha; }
+  .channel-mark[data-tone="openai"] .channel-logo { color: #19191d; }
+  .tile-deck .channel-strip .channel-mark .channel-logo { inline-size: 1.22rem; block-size: 1.22rem; }
+  .account-tile .channel-mark .channel-logo { inline-size: 2.2rem; block-size: 2.2rem; }
+  .account-tile .channel-mark { inline-size: 3rem; block-size: 3rem; }
+  .account-tiles[data-density="large"] .account-tile .channel-mark { inline-size: 3.55rem; block-size: 3.55rem; }
+  .account-tiles[data-density="large"] .account-tile .channel-logo { inline-size: 2.72rem; block-size: 2.72rem; }
+  .tile-meters { display: grid; gap: 0.2rem; }
+  .tile-meters .tile-quota > span { align-items: baseline; }
+  .tile-meters .tile-quota progress { block-size: 0.23rem; }
+  .tile-quota progress[data-window="week"] { --mark-ink: #477966; }
+  @container account-tile (width < 8.75rem) {
+    .account-tile { gap: 0.21rem; }
+    .account-tile .channel-mark { inline-size: 2.18rem; block-size: 2.18rem; }
+    .account-tile .channel-mark .channel-logo { inline-size: 1.62rem; block-size: 1.62rem; }
+    .tile-meters .tile-quota, .tile-meters { gap: 0.12rem; }
+    .tile-meters .tile-quota progress { block-size: 0.16rem; }
+    .tile-data { gap: 0.18rem; }
+  }
+}

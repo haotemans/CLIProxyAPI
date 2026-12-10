@@ -536,6 +536,15 @@ try {
   await existing.locator('.account-tile').filter({ hasText: '≥1,234' }).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
   assert.doesNotMatch(await page.locator('#accounts-body').textContent(), /剩余额度|今日 Token|API Key 接入|OAuth 账号/);
+  const logoChannels = await page.locator('.channel-strip .channel-logo').count();
+  assert.equal(logoChannels, 5);
+  const iconWidth = await existingSummary.locator('.channel-logo').evaluate(node => node.getBoundingClientRect().width);
+  assert.ok(iconWidth >= 32, 'Channel marks should be prominent on the account card');
+  const renderedIds = await page.locator('.channel-logo [id]').evaluateAll(nodes => nodes.map(node => node.id));
+  assert.equal(new Set(renderedIds).size, renderedIds.length);
+  assert.equal(await existingSummary.locator('progress[data-window="short"]').getAttribute('value'), '62');
+  assert.equal(await existingSummary.locator('progress[data-window="week"]').getAttribute('value'), '38');
+  assert.match(await existingSummary.textContent(), /5 小时62%周额度38%/);
   await screenshot('square-account-board');
   await page.setViewportSize({ width: 390, height: 844 });
   await screenshot('square-account-board-mobile');
@@ -552,7 +561,7 @@ try {
   assert.equal(await page.locator('#accounts-body').getAttribute('data-density'), 'large');
   assert.match(await existingSummary.textContent(), /test@example.com/);
   assert.match(await existingSummary.textContent(), /5 小时62%/);
-  assert.match(await existingSummary.textContent(), /7 天38%/);
+  assert.match(await existingSummary.textContent(), /周额度38%/);
   assert.match(await existingSummary.getAttribute('aria-description'), /4 次请求，1 次未计量/);
   assert.equal(await existingSummary.locator('.rich-usage small').textContent(), '4');
   assert.doesNotMatch(await page.locator('#accounts-body').textContent(), /已启用|今日 Token|暂无记录|密钥与 2FA/);

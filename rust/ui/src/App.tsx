@@ -8,8 +8,6 @@ import {
   ArrowUpRight,
   X,
   Fingerprint,
-  Globe2,
-  Code2,
   Copy,
   KeyRound,
   LayoutGrid,
@@ -23,7 +21,6 @@ import {
   Search,
   Server,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Zap,
 } from "lucide-react";
@@ -42,6 +39,7 @@ import { OAuthDialog } from "./OAuthDialog";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { TwoFactor } from "./TwoFactor";
 import { quotaWindows } from "./AccountSnapshot";
+import { ChannelLogo } from "./ChannelLogo";
 import type { InlineAccount, OverviewSelection } from "./TwoFactor";
 
 type Density = "compact" | "large";
@@ -50,18 +48,10 @@ const accountChannel = (account: Account): Channel =>
   isOAuth(account) ? "codex" : (account.display_channel ?? account.protocol);
 const accountKind = (account: Account): AccountKind => isOAuth(account) ? "oauth" : "api_key";
 const legacyKind = (account: LegacyAccount): AccountKind => account.kind ?? "unknown";
-const channelIcons = {
-  all: LayoutGrid,
-  antigravity: Zap,
-  codex: Code2,
-  openai: Globe2,
-  anthropic: Fingerprint,
-  gemini: Sparkles,
-} as const;
-
 function ChannelMark({ id }: { id: "all" | Channel }) {
-  const Icon = channelIcons[id];
-  return <span className="channel-mark" data-tone={id} aria-hidden="true"><Icon size={16} /></span>;
+  return <span className="channel-mark" data-tone={id} aria-hidden="true">
+    {id === "all" ? <LayoutGrid size={16} /> : <ChannelLogo channel={id} />}
+  </span>;
 }
 
 const kinds = Object.keys(accountKindNames) as AccountKind[];
@@ -607,18 +597,25 @@ function TileFace({ name, channel, kind, enabled, open, readOnly, quota, bucket,
   readOnly?: boolean; quota?: Account["quota"]; bucket?: Bucket; density: Density; email?: string; plan?: string;
 }) {
   const windows = quotaWindows(quota);
-  const primary = windows.find(window => window.index === 0);
-  const remaining = primary == null ? undefined : Math.round(primary.left);
+  const accountWindows = windows.map(window => ({
+    ...window,
+    label: window.seconds === 604800 ? "周额度" : window.label,
+  }));
   const statusText = !enabled ? "已停用" : kind === "oauth" && !readOnly ? "仅管理" : "已启用";
   const kindText = readOnly ? "只读" : accountKindNames[kind];
   const knownTokens = bucket?.total_tokens == null ? undefined
     : `${bucket.unmetered_requests ? "≥" : ""}${num(bucket.total_tokens)}`;
-  const quotaText = density === "large" && windows.length ? windows.map(window => `${window.label}剩余 ${Math.round(window.left)}%`).join("，")
-    : remaining == null ? "额度未知" : `主要窗口剩余 ${remaining}%`;
+  const quotaText = accountWindows.length ? accountWindows.map(window => `${window.label}剩余 ${Math.round(window.left)}%`).join("，")
+    : "额度未知";
   const usageText = knownTokens ? `今日 Token ${knownTokens}` : readOnly ? "旧账号不提供用量" : bucket?.requests ? "Token 未计量" : "无已知用量";
   const requestsText = density === "large" && bucket ? `，${bucket.requests} 次请求${bucket.unmetered_requests ? `，${bucket.unmetered_requests} 次未计量` : ""}` : "";
   const description = `${statusText}，${channelNames[channel]}，${kindText}${density === "large" && email && email !== name ? `，${email}` : ""}，${quotaText}，${usageText}${requestsText}`;
   const expanded = density === "large";
+  const meters = accountWindows.map(window => <span className="tile-quota" key={window.index}>
+    <span>{window.label}<strong>{Math.round(window.left)}%</strong></span>
+    <progress value={window.left} max={100} data-window={window.seconds === 604800 ? "week" : "short"}
+      aria-label={`${window.label}剩余百分比`} />
+  </span>);
   return <button type="button" className="account-tile" data-tone={channel} onClick={open} aria-haspopup="dialog"
     aria-label={`打开账号详情：${name}`} aria-description={description}>
     <span className="tile-top">
@@ -641,15 +638,14 @@ function TileFace({ name, channel, kind, enabled, open, readOnly, quota, bucket,
       </span>
       <span className="rich-metric rich-quota" title={quotaText}>
         <span className="rich-label"><Gauge size={16} aria-hidden="true" />额度</span>
-        {windows.length ? windows.map(window => <span className="tile-quota" key={window.index}>
-          <span>{window.label}<strong>{Math.round(window.left)}%</strong></span>
-          <progress value={window.left} max={100} aria-label={`${window.label}剩余额度`} />
-        </span>) : <strong>—</strong>}
+        {meters.length ? meters : <strong>—</strong>}
       </span>
     </span> : <span className="tile-data">
-      <span className="tile-quota" title={quotaText}>
-        <span><Gauge size={14} aria-hidden="true" /><strong>{remaining == null ? "—" : `${remaining}%`}</strong></span>
-        {remaining == null ? <i className="tile-track" aria-hidden="true" /> : <progress value={primary?.left} max={100} aria-label="主要窗口剩余额度" />}
+      <span className="tile-meters" title={quotaText}>
+        {meters.length ? meters : <span className="tile-quota">
+          <span><Gauge size={14} aria-hidden="true" /><strong>—</strong></span>
+          <i className="tile-track" aria-hidden="true" />
+        </span>}
       </span>
       <span className="tile-token" title={usageText}><Activity size={14} aria-hidden="true" /><strong>{knownTokens ?? "—"}</strong></span>
     </span>}
