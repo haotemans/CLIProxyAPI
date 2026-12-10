@@ -226,7 +226,8 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   const [editingChannel, setEditingChannel] = useState<Account>();
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState("");
-  const [dialog, setDialog] = useState<"add" | "gemini-api" | "import" | "oauth" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "gemini-api" | "xai-api" | "import" | "oauth" | null>(null);
+  const apiPreset = dialog === "gemini-api" ? "gemini" : dialog === "xai-api" ? "xai" : undefined;
   const [target, setTarget] = useState<Account>();
   const [deleting, setDeleting] = useState<Account>();
   const [revision, setRevision] = useState(0);
@@ -533,6 +534,16 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                       </div>
                     </div>
                   )}
+                  {channel === "xai" && (
+                    <div className="provider-entry" aria-label="Grok Build 接入">
+                      <ChannelMark id="xai" />
+                      <div><strong>Grok Build <small>xAI API</small></strong><p>订阅在官方客户端登录；中转使用独立的 API Key。</p></div>
+                      <div className="provider-actions">
+                        <a href="https://x.ai/build" target="_blank" rel="noreferrer">Grok Build 官网</a>
+                        <button type="button" className="secondary" onClick={() => setDialog("xai-api")}><KeyRound size={15} aria-hidden="true" />接入 xAI API</button>
+                      </div>
+                    </div>
+                  )}
                   {inventoryNote && channel !== "antigravity" && (inventory?.configured || inventoryUnavailable) && (
                     <p className="channel-inventory-note">{inventoryNote}</p>
                   )}
@@ -581,14 +592,14 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
           </p>
         </div>
       </main>
-      {(dialog === "add" || dialog === "gemini-api") && (
+      {(dialog === "add" || apiPreset) && (
         <AccountDialog
           api={api}
-          channel={dialog === "gemini-api" ? "gemini" : channel === "all" ? undefined : channel}
-          geminiSetup={dialog === "gemini-api"}
+          channel={apiPreset ?? (channel === "all" ? undefined : channel)}
+          preset={apiPreset}
           close={() => setDialog(null)}
-          saved={dialog === "gemini-api" ? async () => {
-            setChannel("gemini");
+          saved={apiPreset ? async () => {
+            setChannel(apiPreset);
             setQuery("");
             setState("");
             setKind("");

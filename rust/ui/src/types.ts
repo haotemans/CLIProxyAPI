@@ -1,6 +1,7 @@
 export const channelNames = {
   antigravity: "Antigravity",
   codex: "Codex",
+  xai: "Grok Build",
   openai: "OpenAI",
   anthropic: "Claude",
   gemini: "Gemini",

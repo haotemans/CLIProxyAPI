@@ -44,7 +44,7 @@ const server = createServer(async (request, response) => {
     if (path === '/api/v1/accounts' && request.method === 'GET') { response.end(JSON.stringify({ accounts })); return; }
     if ((path === '/api/v1/accounts' || path === '/api/v1/accounts/import/codex') && request.method === 'POST') {
       const imported = path.endsWith('/codex');
-      const value = imported ? { ...accounts[0], id: 'imported', name: body.name, note: body.note } : { id: 'created', name: body.name, protocol: body.protocol, display_channel: body.display_channel, base_url: body.base_url, models: body.models, note: body.note, enabled: true, credential_kind: 'api_key' };
+      const value = imported ? { ...accounts[0], id: 'imported', name: body.name, note: body.note } : { id: accounts.some(a => a.id === 'created') ? `created-${accounts.length}` : 'created', name: body.name, protocol: body.protocol, display_channel: body.display_channel, base_url: body.base_url, models: body.models, note: body.note, enabled: true, credential_kind: 'api_key' };
       accounts.push(value);
       response.writeHead(201).end(JSON.stringify(value)); return;
     }
@@ -569,7 +569,7 @@ try {
   await page.evaluate(() => window.scrollTo(0, 0));
   assert.doesNotMatch(await page.locator('#accounts-body').textContent(), /剩余额度|今日 Token|API Key 接入|OAuth 账号/);
   const logoChannels = await page.locator('.channel-strip .channel-logo').count();
-  assert.equal(logoChannels, 5);
+  assert.equal(logoChannels, 6);
   const iconWidth = await existingSummary.locator('.channel-logo').evaluate(node => node.getBoundingClientRect().width);
   assert.ok(iconWidth >= 32, 'Channel marks should be prominent on the account card');
   const renderedIds = await page.locator('.channel-logo [id]').evaluateAll(nodes => nodes.map(node => node.id));
@@ -738,6 +738,25 @@ try {
   assert.equal(geminiRequest.body.display_channel, 'gemini');
   assert.equal(geminiRequest.body.base_url, 'https://generativelanguage.googleapis.com/v1beta');
   assert.ok(!(await page.content()).includes('synthetic-gemini-key'));
+  await channels.getByRole('button', { name: /^Grok Build/ }).click();
+  const grokEntry = page.locator('[aria-label="Grok Build 接入"]');
+  assert.equal(await grokEntry.getByRole('link', { name: 'Grok Build 官网' }).getAttribute('href'), 'https://x.ai/build');
+  await grokEntry.getByRole('button', { name: '接入 xAI API' }).click();
+  assert.equal(await page.locator('#account-protocol').inputValue(), 'openai');
+  assert.equal(await page.locator('#account-channel').inputValue(), 'xai');
+  assert.equal(await page.locator('#account-base').inputValue(), 'https://api.x.ai/v1');
+  await page.locator('#account-name').fill('Grok API fixture');
+  await page.locator('#account-key').fill('synthetic-xai-key');
+  await page.locator('#account-models').fill('grok-test');
+  await page.locator('#account-form button[type=submit]').click();
+  await page.getByRole('article', { name: 'Grok API fixture', exact: true }).waitFor();
+  const xaiRequest = calls.findLast(call => call.method === 'POST' && call.path === '/api/v1/accounts');
+  assert.equal(xaiRequest.body.protocol, 'openai');
+  assert.equal(xaiRequest.body.display_channel, 'xai');
+  assert.equal(xaiRequest.body.base_url, 'https://api.x.ai/v1');
+  assert.ok(!(await page.content()).includes('synthetic-xai-key'));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await screenshot('grok-channel');
   assert.deepEqual(errors, []);
   assert.deepEqual(await page.evaluate(() => globalThis.cspViolations), []);
   console.log('2FA vault and OAuth UI passed: existing OAuth rows, login, manual callback, reauthorization target, cancellation, no unsolicited provider queries.');

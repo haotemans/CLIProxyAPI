@@ -5,6 +5,7 @@ The marks belong to their respective owners. This is not an endorsement or partn
 
 - [Google Antigravity full-color mark](https://antigravity.google/press/) ([SVG](https://antigravity.google/assets/image/brand/antigravity-icon__full-color.svg)).
 - Codex, OpenAI, Claude and Gemini SVG artwork from [Lobe Icons at commit 7b99c6da401e58a966f9f6f3373b000be01b14ba](https://github.com/lobehub/lobe-icons/tree/7b99c6da401e58a966f9f6f3373b000be01b14ba/packages/static-svg/icons).
+- Grok artwork reuses the [existing management-center mark](../../management-center/src/assets/icons/grok.svg).
 - SVG artwork is stored as components with local SVG IDs, not loaded from third-party origins at runtime.
 
 ## Lobe Icons license

@@ -136,6 +136,21 @@ async fn api_key_channel_changes_metadata_without_altering_routing_fields() {
     assert!(account.get("api_key").is_none());
     let id = account["id"].as_str().unwrap();
     let path = format!("/api/v1/accounts/{id}/display-channel");
+    let regrouped = app
+        .clone()
+        .oneshot(request(
+            "POST",
+            &path,
+            Some(MANAGEMENT),
+            json!({"display_channel":"xai"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(regrouped.status(), StatusCode::OK);
+    let xai = decode(regrouped).await;
+    assert_eq!(xai["display_channel"], "xai");
+    assert_eq!(xai["protocol"], "openai");
+    assert_eq!(xai["base_url"], "https://example.com/v1");
     let changed = app
         .oneshot(request(
             "POST",
@@ -278,7 +293,7 @@ async fn native_streams_preserve_bytes_apply_payload_rules_last_and_record_usage
         axum::serve(listener, upstream).await.unwrap();
     });
     let state = state().await;
-    let input: NewAccount = serde_json::from_value(json!({"name":"Mock","protocol":"openai","base_url":format!("http://{address}/v1"),"models":["test"],"api_key":"private-upstream-token","payload":{"remove":["/stream_options"],"set":{"/temperature":0}}})).unwrap();
+    let input: NewAccount = serde_json::from_value(json!({"name":"Mock","protocol":"openai","display_channel":"xai","base_url":format!("http://{address}/v1"),"models":["test"],"api_key":"private-upstream-token","payload":{"remove":["/stream_options"],"set":{"/temperature":0}}})).unwrap();
     let account = state.accounts.create(input).await.unwrap();
     let app = router(state.clone());
     let response = app

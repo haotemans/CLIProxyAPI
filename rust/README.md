@@ -66,6 +66,13 @@ channel and endpoint. A Gemini API key does not use Antigravity subscription
 quota. RouteDeck does not sign in to Antigravity, read its official client's
 credential store, or refresh or proxy its OAuth tokens.
 
+The **Grok Build** channel links to the [official client](https://x.ai/build)
+and provides separate xAI API-key setup using the documented OpenAI-compatible
+base URL `https://api.x.ai/v1`. Choose model IDs available to the API key's
+team. RouteDeck can group multiple API keys, enable or disable them, and track
+locally observed token use; it does not sign in to the Grok Build subscription,
+switch the CLI session, or infer an xAI quota from local usage.
+
 ## Build in GitHub Actions
 
 The shared frontend uses React 19, TypeScript, and Vite with Lucide icons. React

@@ -72,7 +72,26 @@ function ChannelSelect({ value = "" }: { value?: Channel | "" }) {
   );
 }
 
-export function AccountDialog({ api, close, saved, channel, geminiSetup = false }: Props & { channel?: Channel; geminiSetup?: boolean }) {
+const apiPresets = {
+  gemini: {
+    title: "接入 Gemini API",
+    description: "使用 Gemini API Key 独立接入，不使用 Antigravity 订阅额度。",
+    protocol: "gemini",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+  },
+  xai: {
+    title: "接入 xAI API",
+    description: "使用 xAI API Key；不使用 Grok Build 订阅额度。填写该 Key 可用的模型 ID。",
+    protocol: "openai",
+    baseUrl: "https://api.x.ai/v1",
+  },
+} as const;
+
+export function AccountDialog({ api, close, saved, channel, preset }: Props & {
+  channel?: Channel;
+  preset?: keyof typeof apiPresets;
+}) {
+  const setup = preset ? apiPresets[preset] : undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -111,12 +130,12 @@ export function AccountDialog({ api, close, saved, channel, geminiSetup = false 
     <Modal
       id="account-dialog"
       titleId="dialog-title"
-      title={geminiSetup ? "接入 Gemini API" : "添加 API Key 账户"}
+      title={setup?.title ?? "添加 API Key 账户"}
       close={close}
       canClose={!busy}
     >
       <p className="muted dialog-description">
-        {geminiSetup ? "使用 Gemini API Key 独立接入，不使用 Antigravity 订阅额度。" : "填写上游提供的 API Key，不要填写 OAuth 访问令牌。"}
+        {setup?.description ?? "填写上游提供的 API Key，不要填写 OAuth 访问令牌。"}
       </p>
       <form
         id="account-form"
@@ -135,7 +154,7 @@ export function AccountDialog({ api, close, saved, channel, geminiSetup = false 
         />
         <ChannelSelect value={channel} />
         <label htmlFor="account-protocol">API 协议</label>
-        <select id="account-protocol" name="protocol" defaultValue={geminiSetup ? "gemini" : "openai"}>
+        <select id="account-protocol" name="protocol" defaultValue={setup?.protocol ?? "openai"}>
           <option value="openai">OpenAI</option>
           <option value="anthropic">Anthropic</option>
           <option value="gemini">Gemini</option>
@@ -146,7 +165,7 @@ export function AccountDialog({ api, close, saved, channel, geminiSetup = false 
           name="base_url"
           type="url"
           placeholder="https://api.openai.com/v1"
-          defaultValue={geminiSetup ? "https://generativelanguage.googleapis.com/v1beta" : undefined}
+          defaultValue={setup?.baseUrl}
           required
           spellCheck={false}
         />

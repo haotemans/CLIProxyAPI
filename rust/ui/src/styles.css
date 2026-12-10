@@ -3418,6 +3418,7 @@
   }
   .light-app :is(.account-tile, .account-inspector)[data-tone="antigravity"] { --tile-bg: #e9f0ff; --mark-ink: #3359a3; }
   .light-app :is(.account-tile, .account-inspector)[data-tone="codex"] { --tile-bg: #eeeaff; --mark-ink: #6048ae; }
+  .light-app :is(.account-tile, .account-inspector)[data-tone="xai"] { --tile-bg: #e9eef2; --mark-ink: #34475b; }
   .light-app :is(.account-tile, .account-inspector)[data-tone="openai"] { --tile-bg: #e4f4eb; --mark-ink: #28694d; }
   .light-app :is(.account-tile, .account-inspector)[data-tone="anthropic"] { --tile-bg: #faeee6; --mark-ink: #9f4925; }
   .light-app :is(.account-tile, .account-inspector)[data-tone="gemini"] { --tile-bg: #e3f4f7; --mark-ink: #24677a; }

@@ -39,6 +39,7 @@ pub enum Protocol {
 pub enum DisplayChannel {
     Antigravity,
     Codex,
+    Xai,
     Openai,
     Anthropic,
     Gemini,
