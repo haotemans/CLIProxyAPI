@@ -2,6 +2,10 @@
   "name": "cpa-account-center-ui-tests",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node oauth.test.mjs" },
-  "devDependencies": { "playwright": "1.65.2" }
+  "scripts": {
+    "test": "node --experimental-strip-types two-factor.test.mjs && node oauth.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
 }

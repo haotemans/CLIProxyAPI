@@ -37,8 +37,9 @@ import {
 import { AccountDialog, APIKeyChannelDialog, DeleteDialog, ImportDialog } from "./Dialogs";
 import { OAuthDialog } from "./OAuthDialog";
 import { ActivityHeatmap } from "./ActivityHeatmap";
+import { TwoFactor } from "./TwoFactor";
 
-type View = "accounts" | "usage" | "proxy";
+type View = "accounts" | "usage" | "proxy" | "twofactor";
 const accountChannel = (account: Account): Channel =>
   isOAuth(account) ? "codex" : (account.display_channel ?? account.protocol);
 const accountKind = (account: Account): AccountKind => isOAuth(account) ? "oauth" : "api_key";
@@ -66,6 +67,7 @@ const titles: Record<View, string> = {
   accounts: "账户管理",
   usage: "用量统计",
   proxy: "API 中转",
+  twofactor: "两步验证",
 };
 
 export function App() {
@@ -182,6 +184,13 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   const [today, setToday] = useState<Summary>(emptySummary);
   const [capabilities, setCapabilities] = useState<Capabilities>();
   const [view, setView] = useState<View>("accounts");
+  const [vaultDirty, setVaultDirty] = useState(false);
+  useEffect(() => {
+    if (!vaultDirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [vaultDirty]);
   const [query, setQuery] = useState("");
   const [channel, setChannel] = useState<Channel | "all">("all");
   const [inventory, setInventory] = useState<LegacyInventory>();
@@ -302,6 +311,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
               { id: "accounts", icon: LayoutGrid, name: "账户管理" },
               { id: "usage", icon: Activity, name: "用量统计" },
               { id: "proxy", icon: Server, name: "API 中转" },
+              { id: "twofactor", icon: Fingerprint, name: "两步验证" },
             ] as const
           ).map((item) => (
             <button
@@ -320,7 +330,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <button id="logout" type="button" className="ghost" onClick={logout}>
+          <button id="logout" type="button" className="ghost" onClick={() => { if (!vaultDirty || window.confirm("两步验证保险库尚未保存，仍然退出？")) logout(); }}>
             <LogOut size={17} />
             退出
           </button>
@@ -330,7 +340,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
         <div className="page-content">
           <div className="page-heading deck-hero">
             <h1 id="page-title">{titles[view]}</h1>
-            <div className="heading-actions">
+            {view !== "twofactor" && <div className="heading-actions">
               <button
                 id="refresh"
                 className="secondary"
@@ -344,9 +354,9 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                 <RefreshCw size={16} className={busy ? "spin" : ""} />
                 刷新
               </button>
-            </div>
+            </div>}
           </div>
-          {view !== "usage" && <section className={view === "accounts" ? "metrics account-metrics" : "metrics"} aria-label="今日概览">
+          {(view === "accounts" || view === "proxy") && <section className={view === "accounts" ? "metrics account-metrics" : "metrics"} aria-label="今日概览">
             <Metric
               icon={<LayoutGrid />}
               label="全部账户"
@@ -517,6 +527,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
           {view === "proxy" && (
             <ProxyView capabilities={capabilities} accounts={routable} />
           )}
+          <TwoFactor active={view === "twofactor"} dirty={vaultDirty} onDirty={setVaultDirty} />
           <p id="status" role="status" className={notice === "数据已更新" || !notice ? "visually-hidden" : "status-message"}>
             {notice}
           </p>

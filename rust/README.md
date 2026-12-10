@@ -95,6 +95,35 @@ Days with no requests show zero; days with no recorded Token counts are
 unknown. On partially metered days it shows the known subtotal and marks it
 as incomplete. No billing estimate or provider quota is inferred.
 
+## Local two-step verification vault
+
+Open **两步验证** in the RouteDeck desktop app or in a browser pointing to the
+local RouteDeck instance. The vault is disabled on non-loopback hosts and
+in frames. It is independent of API routing and uses a separate passphrase.
+Only enter your own verification material in a trusted local RouteDeck build.
+
+- Add an authenticator setup key (Base32) or a standard `otpauth://totp` URI.
+  Google Authenticator-style time-based codes are generated locally; HOTP,
+  QR image scanning, and Authenticator migration bundles are not supported.
+- Store previously issued backup codes and mark them as used after using them
+  on the service. This flag only updates the local vault.
+- Record passkeys, hardware security keys, Google prompts, and SMS/phone
+  methods as notes. RouteDeck does not enroll, copy, approve, or receive
+  these methods. Manage Google enrollment at
+  [Google Account Security](https://myaccount.google.com/security).
+- After changes, choose **保存加密文件** and verify the download. Reopen that
+  `.rdvault` file and unlock it next time. RouteDeck Desktop uses a new
+  loopback port on each run, so neither browser storage nor server storage
+  is used for this vault. Keep an independent recovery method and a safe
+  backup of the file. RouteDeck cannot reset a forgotten vault passphrase.
+
+The vault file uses AES-256-GCM with a fresh nonce for each save. PBKDF2-SHA-256
+derives the key from the passphrase and a random salt. Unlocked data is kept in
+the view's memory and is cleared from the UI when locked, when leaving the
+view, when the page is hidden, or after five minutes of inactivity. This does
+not protect an unlocked vault on a compromised computer; manually copying a
+code puts it on your system clipboard.
+
 ## Configuration and startup
 
 1. Download the executable matching your OS from a successful workflow run.

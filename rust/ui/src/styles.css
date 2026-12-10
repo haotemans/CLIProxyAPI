@@ -2814,3 +2814,77 @@
     .account-row .pill { border: 1px solid currentColor; }
   }
 }
+
+@layer routedeck {
+  .factor-workspace { display: grid; gap: 0.9rem; max-inline-size: 62rem; }
+  .factor-toolbar, .factor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.75rem;
+  }
+  .factor-toolbar { color: var(--muted); font-size: 0.8rem; }
+  .factor-toolbar a { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--accent); }
+  .factor-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 0.52rem;
+    background: #eaf5ee;
+    color: #24543e;
+    padding: 0.35rem 0.6rem;
+    font-weight: 650;
+  }
+
+  .factor-gate { max-inline-size: 33rem; }
+  .factor-gate h2, .factor-list h2 { display: flex; align-items: center; gap: 0.5rem; }
+  .factor-gate p, .factor-list > p { color: var(--muted); font-size: 0.88rem; margin-block: 0.7rem; }
+  .factor-gate form, .factor-form { display: grid; gap: 0.48rem; margin-block: 1rem; }
+  .factor-gate label, .factor-form label { font-size: 0.86rem; }
+  .factor-gate input, .factor-form :is(input, textarea, select), .factor-search input { inline-size: 100%; min-inline-size: 0; }
+  .factor-gate form button, .factor-form button { justify-self: start; margin-block-start: 0.28rem; }
+  .factor-gate input[type="file"] { margin-block-start: 0.42rem; }
+  .factor-form { background: #f6f5fa; padding: 0.85rem; border-radius: 0.7rem; max-inline-size: 35rem; }
+  .factor-list .section-heading { margin-block-end: 0.7rem; }
+  .factor-search { max-inline-size: 26rem; margin-block: 0.7rem; }
+
+  .factor-group { margin-block-start: 1.1rem; }
+  .factor-group h3 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.2rem 0.7rem;
+    font-size: 1.05rem;
+    margin-block-end: 0.45rem;
+    overflow-wrap: anywhere;
+  }
+
+  .factor-group h3 span, .factor-value { font-size: 0.82rem; color: var(--muted); overflow-wrap: anywhere; }
+  .factor-group h3 span { font-weight: 480; }
+  .factor-row {
+    display: grid;
+    grid-template-columns: minmax(7.4rem, auto) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.4rem 0.65rem;
+    font-size: 0.86rem;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    margin-block-end: 0.35rem;
+  }
+
+  .factor-row output {
+    background: var(--soft);
+    color: var(--accent);
+    border-radius: 0.45rem;
+    padding: 0.25rem 0.5rem;
+    font: 700 1.08rem/1.25 ui-monospace, monospace;
+    letter-spacing: 0.05em;
+  }
+  .factor-countdown { font-variant-numeric: tabular-nums; }
+
+  @media (width < 590px) {
+    .factor-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .factor-value { grid-column: 1 / -1; grid-row: 2; }
+  }
+}
