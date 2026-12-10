@@ -431,3 +431,163 @@ async fn oauth_start_status_callback_and_cancel_share_management_authorization()
         .unwrap();
     assert_eq!(decode(status).await["status"], "cancelled");
 }
+
+#[tokio::test]
+async fn single_account_outputs_are_authenticated_and_never_fall_back() {
+    let upstream = Router::new()
+        .route(
+            "/v1/chat/completions",
+            post(|headers: axum::http::HeaderMap| async move {
+                let upstream_id = match headers["authorization"].to_str().unwrap() {
+                    "Bearer fixture-key-a" => "a",
+                    "Bearer fixture-key-b" => "b",
+                    _ => panic!("unexpected fixture credential"),
+                };
+                Json(json!({"served_by":upstream_id}))
+            }),
+        )
+        .route(
+            "/v1beta/models/test-gemini:generateContent",
+            post(|headers: axum::http::HeaderMap| async move {
+                assert_eq!(headers["x-goog-api-key"], "fixture-key-gemini");
+                Json(json!({"served_by":"gemini"}))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let upstream_task = tokio::spawn(async move {
+        axum::serve(listener, upstream).await.unwrap();
+    });
+    let state = state().await;
+    let a = state
+        .accounts
+        .create(serde_json::from_value(json!({
+            "name":"A","protocol":"openai","base_url":format!("http://{address}/v1"),
+            "models":["shared","only-a"],"api_key":"fixture-key-a"
+        }))
+        .unwrap())
+        .await
+        .unwrap();
+    let b = state
+        .accounts
+        .create(serde_json::from_value(json!({
+            "name":"B","protocol":"openai","base_url":format!("http://{address}/v1"),
+            "models":["shared","only-b"],"api_key":"fixture-key-b"
+        }))
+        .unwrap())
+        .await
+        .unwrap();
+    let gemini = state
+        .accounts
+        .create(serde_json::from_value(json!({
+            "name":"G","protocol":"gemini","base_url":format!("http://{address}/v1beta"),
+            "models":["test-gemini"],"api_key":"fixture-key-gemini"
+        }))
+        .unwrap())
+        .await
+        .unwrap();
+    let app = router(state.clone());
+    let pinned = format!("/by-account/{}/v1/chat/completions", a.id);
+    for key in [None, Some(MANAGEMENT)] {
+        let response = app
+            .clone()
+            .oneshot(request(
+                "POST",
+                &pinned,
+                key,
+                json!({"model":"shared","messages":[]}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    for (path, model, expected) in [
+        (pinned.as_str(), "shared", Some("a")),
+        (pinned.as_str(), "only-b", None),
+        ("/by-account/unknown/v1/chat/completions", "shared", None),
+        ("/v1/chat/completions", "only-b", Some("b")),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(request(
+                "POST",
+                path,
+                Some(PROXY),
+                json!({"model":model,"messages":[]}),
+            ))
+            .await
+            .unwrap();
+        match expected {
+            Some(value) => {
+                assert_eq!(response.status(), StatusCode::OK);
+                assert_eq!(decode(response).await["served_by"], value);
+            }
+            None => assert_eq!(response.status(), StatusCode::NOT_FOUND),
+        }
+    }
+    let models = app
+        .clone()
+        .oneshot(request(
+            "GET",
+            &format!("/by-account/{}/v1/models", a.id),
+            Some(PROXY),
+            Value::Null,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(models.status(), StatusCode::OK);
+    let models = decode(models).await;
+    assert_eq!(models["data"][0]["id"], "only-a");
+    assert_eq!(models["data"].as_array().unwrap().len(), 2);
+    let gemini_response = app
+        .clone()
+        .oneshot(request(
+            "POST",
+            &format!(
+                "/by-account/{}/v1beta/models/test-gemini:generateContent",
+                gemini.id
+            ),
+            Some(PROXY),
+            json!({"contents":[]}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(gemini_response.status(), StatusCode::OK);
+    assert_eq!(decode(gemini_response).await["served_by"], "gemini");
+
+    state
+        .accounts
+        .set_enabled(a.id.clone(), false)
+        .await
+        .unwrap();
+    for path in [&pinned, &format!("/by-account/{}/v1/models", a.id)] {
+        let response = app
+            .clone()
+            .oneshot(request(
+                if path.ends_with("models") {
+                    "GET"
+                } else {
+                    "POST"
+                },
+                path,
+                Some(PROXY),
+                json!({"model":"shared","messages":[]}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    let pooled = app
+        .oneshot(request(
+            "POST",
+            "/v1/chat/completions",
+            Some(PROXY),
+            json!({"model":"shared","messages":[]}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(pooled.status(), StatusCode::OK);
+    assert_eq!(decode(pooled).await["served_by"], "b");
+    assert!(state.accounts.get(b.id).await.unwrap().unwrap().enabled);
+    upstream_task.abort();
+}

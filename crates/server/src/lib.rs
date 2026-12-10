@@ -153,14 +153,18 @@ pub fn router(state: AppState) -> Router {
             state.clone(),
             management_auth,
         ));
-    let api = Router::new()
+    let proxy_routes = Router::new()
         .route("/v1/models", get(proxy::models))
         .route("/v1/chat/completions", post(proxy::openai_chat))
         .route("/v1/responses", post(proxy::openai_responses))
         .route("/v1/messages", post(proxy::anthropic_messages))
         .route("/v1/messages/count_tokens", post(proxy::anthropic_count))
-        .route("/v1beta/models/{action}", post(proxy::gemini))
+        .route("/v1beta/models/{action}", post(proxy::gemini));
+    let pinned_api = proxy_routes
+        .clone()
+        .route_layer(middleware::from_fn(proxy::pin_account))
         .route_layer(middleware::from_fn_with_state(state.clone(), proxy_auth));
+    let api = proxy_routes.route_layer(middleware::from_fn_with_state(state.clone(), proxy_auth));
     Router::new()
         .route(
             "/healthz",
@@ -190,6 +194,7 @@ pub fn router(state: AppState) -> Router {
         )
         .nest("/api/v1", management)
         .merge(api)
+        .nest("/by-account/{account_id}", pinned_api)
         .layer(DefaultBodyLimit::max(8 * 1024 * 1024))
         .layer(middleware::from_fn(response_headers))
         .with_state(state)
@@ -391,6 +396,6 @@ async fn events(
 
 async fn capabilities() -> Json<Value> {
     Json(
-        json!({"backend":"rust","version":env!("CARGO_PKG_VERSION"),"account_kinds":["api_key","codex_oauth"],"protocols":["openai","anthropic","gemini"],"streaming":true,"quota_providers":["codex"],"quota":true,"pricing":false,"oauth":true,"oauth_import_providers":["codex"],"oauth_refresh_providers":["codex"],"oauth_browser_login":true,"oauth_browser_providers":["codex"],"oauth_proxy":false,"websocket":false,"cross_protocol_translation":false,"legacy_config_import":false}),
+        json!({"backend":"rust","version":env!("CARGO_PKG_VERSION"),"account_kinds":["api_key","codex_oauth"],"protocols":["openai","anthropic","gemini"],"streaming":true,"quota_providers":["codex"],"quota":true,"pricing":false,"oauth":true,"oauth_import_providers":["codex"],"oauth_refresh_providers":["codex"],"oauth_browser_login":true,"oauth_browser_providers":["codex"],"oauth_proxy":false,"pinned_api":true,"websocket":false,"cross_protocol_translation":false,"legacy_config_import":false}),
     )
 }

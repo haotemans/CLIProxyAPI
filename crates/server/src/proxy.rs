@@ -3,17 +3,19 @@ use std::{sync::atomic::Ordering, time::Instant};
 use anyhow::{ensure, Result};
 use axum::{
     body::Body,
-    extract::{Path, State},
+    extract::{Path, Request, State},
     http::{header, HeaderMap, StatusCode},
+    middleware::Next,
     response::Response,
-    Json,
+    Extension, Json,
 };
 use cpa_core::{
-    accounts::Protocol,
+    accounts::{Account, Protocol},
     codex::CredentialKind,
     usage::{Event, Usage},
 };
 use futures_util::StreamExt;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use url::Url;
 
@@ -43,13 +45,59 @@ pub fn validate_base_url(base: &str) -> Result<Url> {
     Ok(url)
 }
 
-pub async fn models(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
-    let accounts = state.accounts.list().await.map_err(ApiError::internal)?;
-    let mut models: Vec<_> = accounts
-        .into_iter()
-        .filter(|a| a.enabled && a.credential_kind == CredentialKind::ApiKey)
-        .flat_map(|a| a.models)
-        .collect();
+#[derive(Clone, Deserialize)]
+pub(crate) struct PinnedAccount {
+    account_id: String,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct GeminiAction {
+    action: String,
+}
+
+pub(crate) async fn pin_account(
+    Path(pin): Path<PinnedAccount>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    request.extensions_mut().insert(pin);
+    next.run(request).await
+}
+
+fn enabled_api_key(account: &Account) -> bool {
+    account.enabled && account.credential_kind == CredentialKind::ApiKey
+}
+
+async fn pinned_account(state: &AppState, pin: PinnedAccount) -> Result<Account, ApiError> {
+    state
+        .accounts
+        .get(pin.account_id)
+        .await
+        .map_err(ApiError::internal)?
+        .filter(enabled_api_key)
+        .ok_or(ApiError(
+            StatusCode::NOT_FOUND,
+            "account does not offer an enabled API-key endpoint",
+        ))
+}
+
+pub(crate) async fn models(
+    State(state): State<AppState>,
+    pin: Option<Extension<PinnedAccount>>,
+) -> Result<Json<Value>, ApiError> {
+    let mut models: Vec<_> = if let Some(Extension(pin)) = pin {
+        pinned_account(&state, pin).await?.models
+    } else {
+        state
+            .accounts
+            .list()
+            .await
+            .map_err(ApiError::internal)?
+            .into_iter()
+            .filter(enabled_api_key)
+            .flat_map(|account| account.models)
+            .collect()
+    };
     models.sort();
     models.dedup();
     Ok(Json(
@@ -57,13 +105,15 @@ pub async fn models(State(state): State<AppState>) -> Result<Json<Value>, ApiErr
     ))
 }
 
-pub async fn openai_chat(
+pub(crate) async fn openai_chat(
     State(state): State<AppState>,
+    pin: Option<Extension<PinnedAccount>>,
     headers: HeaderMap,
     Json(payload): Json<Value>,
 ) -> Result<Response, ApiError> {
     forward(
         state,
+        pin.map(|Extension(pin)| pin),
         headers,
         payload,
         Protocol::Openai,
@@ -73,21 +123,33 @@ pub async fn openai_chat(
     .await
 }
 
-pub async fn openai_responses(
+pub(crate) async fn openai_responses(
     State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(payload): Json<Value>,
-) -> Result<Response, ApiError> {
-    forward(state, headers, payload, Protocol::Openai, "responses", None).await
-}
-
-pub async fn anthropic_messages(
-    State(state): State<AppState>,
+    pin: Option<Extension<PinnedAccount>>,
     headers: HeaderMap,
     Json(payload): Json<Value>,
 ) -> Result<Response, ApiError> {
     forward(
         state,
+        pin.map(|Extension(pin)| pin),
+        headers,
+        payload,
+        Protocol::Openai,
+        "responses",
+        None,
+    )
+    .await
+}
+
+pub(crate) async fn anthropic_messages(
+    State(state): State<AppState>,
+    pin: Option<Extension<PinnedAccount>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Response, ApiError> {
+    forward(
+        state,
+        pin.map(|Extension(pin)| pin),
         headers,
         payload,
         Protocol::Anthropic,
@@ -97,13 +159,15 @@ pub async fn anthropic_messages(
     .await
 }
 
-pub async fn anthropic_count(
+pub(crate) async fn anthropic_count(
     State(state): State<AppState>,
+    pin: Option<Extension<PinnedAccount>>,
     headers: HeaderMap,
     Json(payload): Json<Value>,
 ) -> Result<Response, ApiError> {
     forward(
         state,
+        pin.map(|Extension(pin)| pin),
         headers,
         payload,
         Protocol::Anthropic,
@@ -113,9 +177,10 @@ pub async fn anthropic_count(
     .await
 }
 
-pub async fn gemini(
+pub(crate) async fn gemini(
     State(state): State<AppState>,
-    Path(action): Path<String>,
+    Path(GeminiAction { action }): Path<GeminiAction>,
+    pin: Option<Extension<PinnedAccount>>,
     headers: HeaderMap,
     Json(payload): Json<Value>,
 ) -> Result<Response, ApiError> {
@@ -146,6 +211,7 @@ pub async fn gemini(
     );
     forward(
         state,
+        pin.map(|Extension(pin)| pin),
         headers,
         payload,
         Protocol::Gemini,
@@ -177,6 +243,7 @@ fn build_payload(
 
 async fn forward(
     state: AppState,
+    pin: Option<PinnedAccount>,
     headers: HeaderMap,
     payload: Value,
     protocol: Protocol,
@@ -191,26 +258,35 @@ async fn forward(
                 .map(str::to_owned)
         })
         .ok_or(ApiError(StatusCode::BAD_REQUEST, "model is required"))?;
-    let accounts: Vec<_> = state
-        .accounts
-        .list()
-        .await
-        .map_err(ApiError::internal)?
-        .into_iter()
-        .filter(|a| {
-            a.enabled
-                && a.credential_kind == CredentialKind::ApiKey
-                && a.protocol == protocol
-                && a.models.contains(&model)
-        })
-        .collect();
-    if accounts.is_empty() {
-        return Err(ApiError(
-            StatusCode::NOT_FOUND,
-            "no enabled API-key account for this model and protocol",
-        ));
-    }
-    let account = &accounts[state.sequence.fetch_add(1, Ordering::Relaxed) % accounts.len()];
+    let supports =
+        |account: &Account| account.protocol == protocol && account.models.contains(&model);
+    let account = if let Some(pin) = pin {
+        let account = pinned_account(&state, pin).await?;
+        if !supports(&account) {
+            return Err(ApiError(
+                StatusCode::NOT_FOUND,
+                "selected account does not offer this model and protocol",
+            ));
+        }
+        account
+    } else {
+        let mut candidates: Vec<_> = state
+            .accounts
+            .list()
+            .await
+            .map_err(ApiError::internal)?
+            .into_iter()
+            .filter(|account| enabled_api_key(account) && supports(account))
+            .collect();
+        if candidates.is_empty() {
+            return Err(ApiError(
+                StatusCode::NOT_FOUND,
+                "no enabled API-key account for this model and protocol",
+            ));
+        }
+        let index = state.sequence.fetch_add(1, Ordering::Relaxed) % candidates.len();
+        candidates.swap_remove(index)
+    };
     let payload = build_payload(payload, protocol, path, &account.payload).map_err(|_| {
         ApiError(
             StatusCode::BAD_REQUEST,

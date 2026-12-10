@@ -25,7 +25,7 @@ import {
   Trash2,
   Zap,
 } from "lucide-react";
-import type { Account, Api, AccountKind, Bucket, Capabilities, Channel, LegacyAccount, LegacyInventory, Summary } from "./types";
+import type { Account, Api, AccountKind, Bucket, Capabilities, Channel, LegacyAccount, LegacyInventory, Protocol, Summary } from "./types";
 import {
   accountKindNames,
   channelNames,
@@ -181,6 +181,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   const [today, setToday] = useState<Summary>(emptySummary);
   const [capabilities, setCapabilities] = useState<Capabilities>();
   const [view, setView] = useState<View>("accounts");
+  const [outputAccount, setOutputAccount] = useState("");
   const [vaultDirty, setVaultDirty] = useState(false);
   const [overview, setOverview] = useState<OverviewSelection>();
   const selectOverview = useCallback((target: InlineAccount, node: HTMLDivElement | null) => {
@@ -324,9 +325,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
         : "";
   const enabled = [...accounts, ...legacy].filter((account) => account.enabled).length;
   const tokenRows = new Map(today.rows.map(row => [row.key, row]));
-  const routable = accounts.filter(
-    (account) => account.enabled && !isOAuth(account),
-  ).length;
+  const routable = accounts.filter((account) => account.enabled && !isOAuth(account));
   function openOAuth(account?: Account) {
     setTarget(account);
     setDialog("oauth");
@@ -435,7 +434,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
             <Metric
               icon={<Server />}
               label="可中转账户"
-              value={routable}
+              value={routable.length}
             />
           </section>}
           {view === "accounts" && (
@@ -561,7 +560,11 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                     </div>
                     {selected && ("native" in selected
                       ? <AccountInspector refNode={inspector} opener={opener} account={selected.native} bucket={tokenRows.get(selected.native.id)}
-                        onManage={() => setOpenDetails(selected.id)} />
+                        onManage={() => setOpenDetails(selected.id)}
+                        onEndpoint={capabilities?.pinned_api && selected.native.enabled && !isOAuth(selected.native) ? () => {
+                          setOutputAccount(selected.native.id);
+                          setView("proxy");
+                        } : undefined} />
                       : <AccountInspector refNode={inspector} opener={opener} legacy={selected.legacy} onManage={() => setOpenDetails(selected.id)} />)}
                   </div>
                   {!visibleCount && (channel !== "antigravity" || inventory?.configured || groupTotal > 0) && (
@@ -583,7 +586,7 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
             />
           )}
           {view === "proxy" && (
-            <ProxyView capabilities={capabilities} accounts={routable} />
+            <ProxyView capabilities={capabilities} accounts={routable} outputAccount={outputAccount} onOutputAccount={setOutputAccount} />
           )}
           <TwoFactor active={view === "twofactor"} inline={view === "accounts" ? overview : undefined}
             dirty={vaultDirty} onDirty={setVaultDirty} api={api} accounts={accounts} />
@@ -651,9 +654,9 @@ function AccountMeters({ quota }: { quota?: Account["quota"] }) {
   </span>);
 }
 
-function AccountInspector({ account, legacy, bucket, refNode, opener, onManage }: {
+function AccountInspector({ account, legacy, bucket, refNode, opener, onManage, onEndpoint }: {
   account?: Account; legacy?: LegacyAccount; bucket?: Bucket;
-  refNode: React.RefObject<HTMLElement | null>; opener: React.RefObject<HTMLButtonElement | null>; onManage: () => void;
+  refNode: React.RefObject<HTMLElement | null>; opener: React.RefObject<HTMLButtonElement | null>; onManage: () => void; onEndpoint?: () => void;
 }) {
   const name = account?.name ?? legacy?.email ?? legacy?.name ?? "";
   const channel = account ? accountChannel(account) : legacy?.provider;
@@ -681,6 +684,9 @@ function AccountInspector({ account, legacy, bucket, refNode, opener, onManage }
         {bucket?.requests != null && <p>{num(bucket.requests)} 次请求{bucket.unmetered_requests ? ` · ${num(bucket.unmetered_requests)} 次未计量` : ""}</p>}
         {legacy && <p>旧账号不提供用量</p>}
       </section>
+      {onEndpoint && <button type="button" className="secondary inspector-output" onClick={onEndpoint}>
+        <Server size={16} aria-hidden="true" /> 单账号 API
+      </button>}
       <button ref={opener} type="button" className="secondary inspector-manage" onClick={onManage} aria-haspopup="dialog">
         <LockKeyhole size={16} aria-hidden="true" /> 管理账号与 2FA
       </button>
@@ -1139,18 +1145,39 @@ function UsageView({
 function ProxyView({
   capabilities,
   accounts,
+  outputAccount,
+  onOutputAccount,
 }: {
   capabilities?: Capabilities;
-  accounts: number;
+  accounts: Account[];
+  outputAccount: string;
+  onOutputAccount: (id: string) => void;
 }) {
   const origin = import.meta.env.DEV
     ? "http://127.0.0.1:8318"
     : location.origin;
   const input = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState("");
+  const selected = capabilities?.pinned_api ? accounts.find(account => account.id === outputAccount) : undefined;
+  const unavailable = Boolean(outputAccount && !selected);
+  const [poolProtocol, setPoolProtocol] = useState<Protocol>("openai");
+  const protocol = selected?.protocol ?? poolProtocol;
+  const root = selected ? `${origin}/by-account/${encodeURIComponent(selected.id)}` : origin;
+  const base = unavailable ? "" : protocol === "openai" ? `${root}/v1` : root;
+  const endpoint = {
+    openai: "/v1/chat/completions",
+    anthropic: "/v1/messages",
+    gemini: "/v1beta/models/<已接入模型>:generateContent",
+  }[protocol];
+  const payload = {
+    openai: '{"model":"<已接入模型>","messages":[{"role":"user","content":"hi"}]}',
+    anthropic: '{"model":"<已接入模型>","max_tokens":32,"messages":[{"role":"user","content":"hi"}]}',
+    gemini: '{"contents":[{"parts":[{"text":"hi"}]}]}',
+  }[protocol];
   async function copy() {
+    if (!base) return;
     try {
-      await navigator.clipboard.writeText(`${origin}/v1`);
+      await navigator.clipboard.writeText(base);
       setCopied("已复制");
     } catch {
       input.current?.focus();
@@ -1169,7 +1196,7 @@ function ProxyView({
         </div>
         <span className="pill">
           <i />
-          {accounts} 个可中转账户
+          {accounts.length} 个可中转账户
         </span>
       </div>
       <div className="proxy-grid">
@@ -1181,17 +1208,35 @@ function ProxyView({
             <KeyRound size={20} />
           </div>
           <div className="connection-form">
-            <label htmlFor="proxy-base">OpenAI 兼容 Base URL</label>
+            {capabilities?.pinned_api && <>
+              <label htmlFor="proxy-output">输出范围</label>
+              <select id="proxy-output" value={outputAccount} onChange={event => { setCopied(""); onOutputAccount(event.target.value); }}>
+                <option value="">合并输出 · 账号池</option>
+                {unavailable && <option value={outputAccount} disabled>原账号已不可用</option>}
+                {accounts.map(account => <option key={account.id} value={account.id}>{account.name} · {channelNames[accountChannel(account)]}</option>)}
+              </select>
+              <p className="hint">{unavailable ? "该账号已停用或删除。请重新选择出口。" : selected ? "仅使用此账号，不会回退到账号池。" : "按协议和模型在已启用账号中轮询。"}</p>
+            </>}
+            {!outputAccount && <>
+              <label htmlFor="proxy-protocol">客户端协议</label>
+              <select id="proxy-protocol" value={poolProtocol} onChange={event => { setCopied(""); setPoolProtocol(event.target.value as Protocol); }}>
+                <option value="openai">OpenAI 兼容</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="gemini">Gemini</option>
+              </select>
+            </>}
+            <label htmlFor="proxy-base">{protocol === "openai" ? "OpenAI 兼容 Base URL" : protocol === "anthropic" ? "Anthropic 服务地址" : "Gemini 服务地址"}</label>
             <div className="copy-field">
               <input
                 ref={input}
                 id="proxy-base"
-                value={`${origin}/v1`}
+                value={base}
                 readOnly
               />
               <button
                 className="secondary"
                 onClick={() => void copy()}
+                disabled={!base}
                 aria-label="复制中转地址"
               >
                 {copied === "已复制" ? <Check /> : <Copy />}
@@ -1211,7 +1256,7 @@ function ProxyView({
               id="proxy-example"
               readOnly
               rows={5}
-              value={`curl ${origin}/v1/chat/completions -H "Authorization: Bearer $CPA_PROXY_KEY" -H "Content-Type: application/json" -d '{"model":"<已接入模型>","messages":[{"role":"user","content":"hi"}]}'`}
+              value={base ? `curl "${root}${endpoint}" -H "Authorization: Bearer $CPA_PROXY_KEY" -H "Content-Type: application/json" -d '${payload}'` : ""}
             />
             <p className="hint">示例不会自动执行，也不会消耗模型额度。</p>
           </div>

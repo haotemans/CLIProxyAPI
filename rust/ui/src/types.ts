@@ -78,6 +78,7 @@ export interface Capabilities {
   protocols: string[];
   streaming: boolean;
   oauth_proxy: boolean;
+  pinned_api?: boolean;
   cross_protocol_translation: boolean;
   websocket: boolean;
 }

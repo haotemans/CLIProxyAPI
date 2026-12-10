@@ -3723,3 +3723,8 @@
     .provider-actions { grid-column: 2; }
   }
 }
+
+@layer routedeck {
+  .inspector-output { min-block-size: 2.42rem; color: #2e48b9; }
+  #proxy-output, #proxy-protocol { min-inline-size: 0; inline-size: 100%; }
+}

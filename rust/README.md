@@ -73,6 +73,26 @@ team. RouteDeck can group multiple API keys, enable or disable them, and track
 locally observed token use; it does not sign in to the Grok Build subscription,
 switch the CLI session, or infer an xAI quota from local usage.
 
+## Pool and single-account API outputs
+
+The existing endpoints select an enabled API-key account by protocol and model.
+The **API 中转** page can copy this pool address or a single account's address.
+Examples on the same listener:
+
+- OpenAI-compatible pool: `/v1/chat/completions`; single account:
+  `/by-account/<id>/v1/chat/completions`.
+- Anthropic single account: `/by-account/<id>/v1/messages`.
+- Gemini single account: `/by-account/<id>/v1beta/models/<model>:generateContent`.
+- Single-account model catalog: `/by-account/<id>/v1/models`.
+
+Both outputs use the existing proxy Bearer token, not the management key or an
+upstream key. The single-account path selects a credential; it is not a distinct
+authorization scope or separate process. It never goes to another account if
+the account is disabled, deleted, or does not offer the requested model and
+protocol. All supported endpoint pairs reuse the existing forwarding and usage
+accounting. Subscription OAuth and read-only accounts have no single-account API
+output. No requests are sent by changing the selector or copying an address.
+
 ## Build in GitHub Actions
 
 The shared frontend uses React 19, TypeScript, and Vite with Lucide icons. React

@@ -64,7 +64,7 @@ const server = createServer(async (request, response) => {
       else { accounts.splice(index, 1); response.writeHead(204).end(); }
       return;
     }
-    if (path === '/api/v1/capabilities') { response.end(JSON.stringify({ protocols: ['openai', 'anthropic', 'gemini'], streaming: true, oauth_proxy: false, websocket: false, cross_protocol_translation: false })); return; }
+    if (path === '/api/v1/capabilities') { response.end(JSON.stringify({ protocols: ['openai', 'anthropic', 'gemini'], streaming: true, oauth_proxy: false, pinned_api: true, websocket: false, cross_protocol_translation: false })); return; }
     if (path.startsWith('/api/v1/usage/') && parsedUrl.searchParams.get('group_by') === 'day') {
       if (dailyFailure) { response.writeHead(503).end(JSON.stringify({ error: { message: 'mock daily history unavailable' } })); return; }
       response.end(JSON.stringify({ rows: dailyRows, totals: summary.totals })); return;
@@ -317,6 +317,18 @@ try {
   await page.locator('[data-view="proxy"]').click();
   await page.locator('#proxy-view').waitFor();
   assert.equal(await page.locator('#proxy-base').inputValue(), `http://127.0.0.1:${server.address().port}/v1`);
+  assert.equal(await page.locator('#proxy-output').inputValue(), '');
+  assert.equal(await page.locator('#proxy-output option').filter({ hasText: 'Existing subscription' }).count(), 0);
+  assert.equal(await page.locator('#proxy-output option[value="gemini"]').count(), 0);
+  await page.locator('#proxy-output').selectOption('claude');
+  assert.equal(await page.locator('#proxy-base').inputValue(), `http://127.0.0.1:${server.address().port}/by-account/claude`);
+  assert.match(await page.locator('#proxy-example').inputValue(), /\/by-account\/claude\/v1\/messages/);
+  assert.match(await page.locator('#proxy-view').textContent(), /不会回退到账号池/);
+  await page.locator('#proxy-output').selectOption('');
+  await page.locator('#proxy-protocol').selectOption('gemini');
+  assert.match(await page.locator('#proxy-example').inputValue(), /\/v1beta\/models\//);
+  await page.locator('#proxy-protocol').selectOption('openai');
+
   assert.match(await page.locator('#proxy-view').textContent(), /CPA_PROXY_KEY/);
   assert.match(await page.locator('#proxy-view').textContent(), /迁移中/);
   await screenshot('proxy-desktop');
@@ -755,6 +767,12 @@ try {
   assert.equal(xaiRequest.body.display_channel, 'xai');
   assert.equal(xaiRequest.body.base_url, 'https://api.x.ai/v1');
   assert.ok(!(await page.content()).includes('synthetic-xai-key'));
+  await page.locator('#account-inspector').getByRole('button', { name: '单账号 API' }).click();
+  assert.equal(await page.locator('#proxy-output').inputValue(), accounts.find(a => a.name === 'Grok API fixture').id);
+  assert.match(await page.locator('#proxy-base').inputValue(), /\/by-account\/[^/]+\/v1$/);
+  await screenshot('single-api-output');
+  await page.locator('[data-view="accounts"]').click();
+
   await page.evaluate(() => window.scrollTo(0, 0));
   await screenshot('grok-channel');
   assert.deepEqual(errors, []);
