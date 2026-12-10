@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { Download, ExternalLink, Fingerprint, LockKeyhole, Plus, ShieldCheck, UserRound } from "lucide-react";
 import { AccountSnapshot } from "./AccountSnapshot";
 import type { Account, Api } from "./types";
@@ -18,11 +19,18 @@ function identity(service: string, account: string) {
   return JSON.stringify([name, name === "Google" ? account.trim().toLowerCase() : account.trim()]);
 }
 
-export function TwoFactor({ active, dirty, onDirty, api, accounts }: {
-  active: boolean; dirty: boolean; onDirty: (dirty: boolean) => void; api: Api; accounts: Account[];
+export type InlineAccount = { id: string; legacyCredential?: string };
+export type OverviewSelection = { target: InlineAccount; node: HTMLDivElement };
+
+export function TwoFactor({ active, inline, dirty, onDirty, api, accounts }: {
+  active: boolean; inline?: OverviewSelection; dirty: boolean; onDirty: (dirty: boolean) => void; api: Api; accounts: Account[];
 }) {
+  const inlineId = inline?.target.id;
+  const scope = active ? "vault" : inlineId ? `account:${inlineId}` : null;
   const [file, setFile] = useState<VaultFile>();
-  const [session, setSession] = useState<{ key: CryptoKey; factors: Factor[] }>();
+  const [stored, setSession] = useState<{ key: CryptoKey; factors: Factor[]; scope: string | null }>();
+  const session = stored?.scope === scope ? stored : undefined;
+  const [showGate, setShowGate] = useState(false);
   const [kind, setKind] = useState<FactorType>("totp");
   const [adding, setAdding] = useState<"account" | "factor" | null>(null);
   const [selectedId, select] = useState<string>();
@@ -45,18 +53,20 @@ export function TwoFactor({ active, dirty, onDirty, api, accounts }: {
     setNotice("");
   }
 
+  useLayoutEffect(() => {
+    lock();
+    setShowGate(false);
+  }, [scope]);
+
   useEffect(() => {
-    if (!active) {
-      lock();
-      return;
-    }
+    if (scope === null) return;
     const hide = () => { if (document.visibilityState === "hidden") lock(); };
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
-  }, [active]);
+  }, [scope]);
 
   useEffect(() => {
-    if (!active || !session) return;
+    if (scope === null || !session) return;
     let timer: number;
     function reset() {
       clearTimeout(timer);
@@ -71,7 +81,7 @@ export function TwoFactor({ active, dirty, onDirty, api, accounts }: {
       current?.removeEventListener("pointerdown", reset);
       current?.removeEventListener("keydown", reset);
     };
-  }, [active, session]);
+  }, [scope, session]);
 
   async function run(task: (version: number) => Promise<void>, error: string) {
     if (pending.current) return;
@@ -110,7 +120,7 @@ export function TwoFactor({ active, dirty, onDirty, api, accounts }: {
         setFile(next);
         onDirty(true);
       }
-      setSession({ key, factors });
+      setSession({ key, factors, scope });
     }, file ? "无法解锁。请检查口令或保险库文件。" : "无法创建本机保险库。");
   }
 
@@ -134,7 +144,7 @@ export function TwoFactor({ active, dirty, onDirty, api, accounts }: {
       const encrypted = await seal(session.key, file.salt, next);
       if (generation.current !== version) return;
       setFile(encrypted);
-      setSession({ key: session.key, factors: next });
+      setSession({ key: session.key, factors: next, scope });
       if (selectAfterSave) {
         select(selectAfterSave);
         setSearch("");
@@ -203,7 +213,7 @@ export function TwoFactor({ active, dirty, onDirty, api, accounts }: {
         return;
       }
       const boundId = existing?.find(item => item.linkedAccountId)?.linkedAccountId;
-      if (boundId) entry.linkedAccountId = boundId;
+      if (boundId || inlineId) entry.linkedAccountId = boundId ?? inlineId;
       save([...session.factors, entry], accountId);
     } catch {
       setNotice(kind === "totp" ? "无法识别。请输入 Base32 设置密钥或 otpauth://totp 链接。" : "请每行填一个备用码，最多 30 个。");
@@ -241,27 +251,30 @@ export function TwoFactor({ active, dirty, onDirty, api, accounts }: {
       .sort((a, b) => a.entries[0].account.localeCompare(b.entries[0].account)) }))
     .filter(provider => provider.accounts.length);
   const visibleIds = shown.flatMap(provider => provider.accounts.map(account => account.id));
-  const currentId = selectedId && visibleIds.includes(selectedId) ? selectedId : visibleIds[0];
+  const inlineGroup = inlineId ? [...groups].find(([, entries]) => entries.some(item => item.linkedAccountId === inlineId)) : undefined;
+  const currentId = inlineId ? inlineGroup?.[0] : selectedId && visibleIds.includes(selectedId) ? selectedId : visibleIds[0];
   const selected = currentId ? groups.get(currentId) : undefined;
-  const mode = adding ?? (!groups.size ? "account" : null);
+  const mode = adding ?? (active && !groups.size ? "account" : null);
   const otp = selected?.find(entry => entry.type === "totp");
   const privateFactor = selected?.find(entry => entry.type === "private");
-  const linkedId = selected?.find(entry => entry.linkedAccountId)?.linkedAccountId;
-  const usedLinks = new Set([...groups].flatMap(([groupId, entries]) => groupId === currentId ? []
-    : entries.flatMap(entry => entry.linkedAccountId ? [entry.linkedAccountId] : [])));
 
-  function setAccountLink(id: string) {
-    if (!session || !currentId || (id && (!accounts.some(account => account.id === id) || usedLinks.has(id)))) return;
-    save(session.factors.map(entry => identity(entry.service, entry.account) === currentId
-      ? { ...entry, linkedAccountId: id || undefined } : entry), currentId);
+  function linkVaultIdentity(id: string) {
+    if (!session || !inlineId || (id && !groups.has(id))) return;
+    if (id && groups.get(id)?.some(item => item.linkedAccountId && item.linkedAccountId !== inlineId)) {
+      setNotice("该保险库账号已关联其他账号。");
+      return;
+    }
+    save(session.factors.map(entry =>
+      identity(entry.service, entry.account) === id ? { ...entry, linkedAccountId: inlineId }
+      : entry.linkedAccountId === inlineId ? { ...entry, linkedAccountId: undefined } : entry));
   }
   const unlocked = Boolean(session);
 
   useEffect(() => {
-    if (active && unlocked && mode) section.current?.querySelector<HTMLElement>(
+    if (scope && unlocked && mode) section.current?.querySelector<HTMLElement>(
       mode === "account" ? "#factor-service" : "#factor-kind",
     )?.focus();
-  }, [active, unlocked, mode]);
+  }, [scope, unlocked, mode]);
 
   function startAdd(next: "account" | "factor") {
     setNotice("");
@@ -270,22 +283,10 @@ export function TwoFactor({ active, dirty, onDirty, api, accounts }: {
     setAdding(next);
   }
 
-  if (!active) return null;
-  if (!canUseVault()) return <section className="panel"><p>两步验证仅在本机 RouteDeck 可用。请使用 Windows 桌面端或打开本机工作台。</p></section>;
-
-  return (
-    <section className="factor-workspace" ref={section} aria-label="本机两步验证保险库">
-      <div className="factor-toolbar">
-        <span className="factor-badge"><ShieldCheck size={16} aria-hidden="true" />本机保险库</span>
-        <span>{dirty ? "有未保存更改" : file ? "加密文件" : "尚未创建"}</span>
-        <a href={googleSecurity} target="_blank" rel="noopener noreferrer">Google 账号安全 <ExternalLink size={14} aria-hidden="true" /></a>
-        {file && <button type="button" className="secondary" disabled={busy} onClick={download}><Download size={16} />保存加密文件</button>}
-        {downloaded && dirty && <button type="button" className="ghost" onClick={() => { onDirty(false); setDownloaded(false); setNotice(""); }}>确认文件已保存</button>}
-        {session && <button type="button" className="ghost" onClick={lock}><LockKeyhole size={16} />锁定</button>}
-      </div>
-      {notice && (!session || !mode) && <p className="status-message" role="status">{notice}</p>}
-      {!session ? (
-        <div className="panel factor-gate">
+  if (scope === null) return null;
+  const localAllowed = canUseVault();
+  const gate = (
+    <div className="panel factor-gate">
           <h2><LockKeyhole aria-hidden="true" size={20} />{file ? "解锁保险库" : "创建本机保险库"}</h2>
           <p>验证码和密钥不会发送到服务器。保存加密文件，下次打开后用口令解锁。口令丢失无法找回。</p>
           <form key={file?.salt ?? "new"} onSubmit={unlock} method="post" autoComplete="off">
@@ -304,6 +305,89 @@ export function TwoFactor({ active, dirty, onDirty, api, accounts }: {
             if (picked) void load(picked);
           }} />
         </div>
+  );
+  const addForm = (
+    <div id="factor-add" hidden={!mode}>
+              {mode && <form key={`${mode}:${mode === "factor" ? currentId : ""}`} className="factor-form" onSubmit={add} method="post" autoComplete="off">
+                {mode === "account" && <>
+                  <label htmlFor="factor-service">服务</label>
+                  <input id="factor-service" name="service" placeholder="例如 Google" required={kind !== "totp"} maxLength={80} />
+                  <label htmlFor="factor-account">账号</label>
+                  <input id="factor-account" name="account" placeholder="邮箱或名称" required={kind !== "totp"} maxLength={160} />
+                </>}
+                <label htmlFor="factor-kind">类型</label>
+                <select id="factor-kind" value={kind} onChange={e => setKind(e.target.value as FactorType)}>
+                  {kinds.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+                </select>
+                <label htmlFor="factor-content">{kind === "totp" ? "设置密钥或验证器链接" : kind === "backup" ? "备用验证码（每行一个）" : kind === "private" ? "密钥或密码（仅保存在本机保险库）" : "设备或方式备注（可选）"}</label>
+                {kind === "backup" ? <textarea id="factor-content" name="details" required maxLength={2048} spellCheck={false} autoComplete="off" /> :
+                  <input key={kind} id="factor-content" name="details" type={kind === "totp" || kind === "private" ? "password" : "text"} required={kind === "totp" || kind === "private"}
+                    maxLength={kind === "totp" || kind === "private" ? 2048 : 160} spellCheck={false} autoComplete="off" />}
+                {notice && <p className="status-message" role="status">{notice}</p>}
+                <div className="factor-actions">
+                  <button disabled={busy}>添加到保险库</button>
+                  {(inline || groups.size > 0) && <button type="button" className="secondary" onClick={() => { setAdding(null); setNotice(""); }}>取消添加</button>}
+                </div>
+              </form>}
+            </div>
+  );
+  const vaultButtons = <>
+    {file && <button type="button" className="secondary" disabled={busy} onClick={download}><Download size={16} aria-hidden="true" />保存加密文件</button>}
+    {downloaded && dirty && <button type="button" className="ghost" onClick={() => { onDirty(false); setDownloaded(false); setNotice(""); }}>确认文件已保存</button>}
+    {session && <button type="button" className="ghost" onClick={() => { lock(); setShowGate(false); }}><LockKeyhole size={16} aria-hidden="true" />锁定</button>}
+  </>;
+
+  if (inline && !active) {
+    const native = inline.target.legacyCredential ? undefined : accounts.find(account => account.id === inlineId);
+    return createPortal(
+      <section className="inline-account-overview" ref={section} aria-label="账号总览卡">
+        <AccountSnapshot api={api} account={native} inventoryOnly={Boolean(inline.target.legacyCredential)}
+          credential={inline.target.legacyCredential}
+          otp={otp ? <Code key={otp.id} factor={otp} notify={setNotice} /> : !session && localAllowed ? <span>保险库已锁定</span> : undefined}
+          secret={privateFactor && <PrivateValue key={privateFactor.id} value={privateFactor.value} notify={setNotice} />} />
+        {localAllowed && <div className="inline-vault">
+          <div className="factor-actions inline-vault-actions">
+            {!session && <button type="button" className="secondary" aria-expanded={showGate} aria-controls="inline-vault-gate"
+              onClick={() => { setNotice(""); setShowGate(!showGate); }}>
+              <LockKeyhole size={16} aria-hidden="true" />{showGate ? "收起保险库" : "打开本机保险库"}
+            </button>}
+            {session && <button type="button" className="secondary" disabled={busy || Boolean(mode)}
+              onClick={() => startAdd(selected ? "factor" : "account")}>添加密钥或 2FA</button>}
+            {vaultButtons}
+            {dirty && <small>有未保存更改</small>}
+          </div>
+          {session && groups.size > 0 && !mode && <div className="snapshot-link">
+            <label htmlFor="inline-vault-account">关联保险库账号</label>
+            <select id="inline-vault-account" value={currentId ?? ""} disabled={busy} onChange={e => linkVaultIdentity(e.target.value)}>
+              <option value="">不关联</option>
+              {[...groups].map(([id, entries]) => <option key={id} value={id}
+                disabled={entries.some(item => item.linkedAccountId && item.linkedAccountId !== inlineId)}>
+                {entries[0].service} · {entries[0].account}
+              </option>)}
+            </select>
+          </div>}
+          {notice && !mode && <p className="status-message" role="status">{notice}</p>}
+          <div id="inline-vault-gate" hidden={!showGate || Boolean(session)}>
+            {showGate && !session && gate}
+          </div>
+          {session && addForm}
+        </div>}
+      </section>, inline.node
+    );
+  }
+  if (!canUseVault()) return <section className="panel"><p>两步验证仅在本机 RouteDeck 可用。请使用 Windows 桌面端或打开本机工作台。</p></section>;
+
+  return (
+    <section className="factor-workspace" ref={section} aria-label="本机两步验证保险库">
+      <div className="factor-toolbar">
+        <span className="factor-badge"><ShieldCheck size={16} aria-hidden="true" />本机保险库</span>
+        <span>{dirty ? "有未保存更改" : file ? "加密文件" : "尚未创建"}</span>
+        <a href={googleSecurity} target="_blank" rel="noopener noreferrer">Google 账号安全 <ExternalLink size={14} aria-hidden="true" /></a>
+        {vaultButtons}
+      </div>
+      {notice && (!session || !mode) && <p className="status-message" role="status">{notice}</p>}
+      {!session ? (
+        gate
       ) : (
         <div className="factor-layout">
           <aside className="panel factor-accounts" aria-labelledby="factor-accounts-heading">
@@ -351,38 +435,14 @@ export function TwoFactor({ active, dirty, onDirty, api, accounts }: {
                 <Plus size={16} aria-hidden="true" />添加验证方式
               </button>}
             </div>
-            <div id="factor-add" hidden={!mode}>
-              {mode && <form key={`${mode}:${mode === "factor" ? currentId : ""}`} className="factor-form" onSubmit={add} method="post" autoComplete="off">
-                {mode === "account" && <>
-                  <label htmlFor="factor-service">服务</label>
-                  <input id="factor-service" name="service" placeholder="例如 Google" required={kind !== "totp"} maxLength={80} />
-                  <label htmlFor="factor-account">账号</label>
-                  <input id="factor-account" name="account" placeholder="邮箱或名称" required={kind !== "totp"} maxLength={160} />
-                </>}
-                <label htmlFor="factor-kind">类型</label>
-                <select id="factor-kind" value={kind} onChange={e => setKind(e.target.value as FactorType)}>
-                  {kinds.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
-                </select>
-                <label htmlFor="factor-content">{kind === "totp" ? "设置密钥或验证器链接" : kind === "backup" ? "备用验证码（每行一个）" : kind === "private" ? "密钥或密码（仅保存在本机保险库）" : "设备或方式备注（可选）"}</label>
-                {kind === "backup" ? <textarea id="factor-content" name="details" required maxLength={2048} spellCheck={false} autoComplete="off" /> :
-                  <input key={kind} id="factor-content" name="details" type={kind === "totp" || kind === "private" ? "password" : "text"} required={kind === "totp" || kind === "private"}
-                    maxLength={kind === "totp" || kind === "private" ? 2048 : 160} spellCheck={false} autoComplete="off" />}
-                {notice && <p className="status-message" role="status">{notice}</p>}
-                <div className="factor-actions">
-                  <button disabled={busy}>添加到保险库</button>
-                  {groups.size > 0 && <button type="button" className="secondary" onClick={() => { setAdding(null); setNotice(""); }}>取消添加</button>}
-                </div>
-              </form>}
-            </div>
+            {addForm}
             {!selected && !mode && <p>在账号列表中选择一个账号。</p>}
             {selected && mode !== "account" && <div className="factor-group" key={currentId}>
-              <AccountSnapshot api={api} accounts={accounts} linkedId={linkedId} reserved={usedLinks} busy={busy}
-                link={setAccountLink} otp={otp && <Code key={otp.id} factor={otp} notify={setNotice} />}
-                secret={privateFactor && <PrivateValue key={privateFactor.id} value={privateFactor.value} notify={setNotice} />} />
               {selected.map(item => <article className="factor-row" key={item.id}>
                 <strong>{factorNames[item.type]}</strong>
                 <div className="factor-value">
-                  {item.type === "totp" || item.type === "private" ? <span>已配置</span> : item.type === "backup" ?
+                  {item.type === "totp" ? <Code factor={item} notify={setNotice} />
+                    : item.type === "private" ? <PrivateValue value={item.value} notify={setNotice} /> : item.type === "backup" ?
                     <BackupCodes factor={item} busy={busy} notify={setNotice} onUsed={index => save(session.factors.map(current =>
                       current.id === item.id ? { ...item, codes: item.codes.map((code, i) => i === index ? { ...code, used: true } : code) } : current
                     ))} /> : <span>{item.label && `${item.label} · `}仅记录</span>}

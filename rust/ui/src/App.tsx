@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type { FormEvent, MouseEvent, ReactNode, ToggleEvent } from "react";
 import {
   Activity,
   ArrowDownToLine,
@@ -38,6 +38,7 @@ import { AccountDialog, APIKeyChannelDialog, DeleteDialog, ImportDialog } from "
 import { OAuthDialog } from "./OAuthDialog";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { TwoFactor } from "./TwoFactor";
+import type { InlineAccount, OverviewSelection } from "./TwoFactor";
 
 type View = "accounts" | "usage" | "proxy" | "twofactor";
 const accountChannel = (account: Account): Channel =>
@@ -185,6 +186,10 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
   const [capabilities, setCapabilities] = useState<Capabilities>();
   const [view, setView] = useState<View>("accounts");
   const [vaultDirty, setVaultDirty] = useState(false);
+  const [overview, setOverview] = useState<OverviewSelection>();
+  const selectOverview = useCallback((target: InlineAccount, node: HTMLDivElement | null) => {
+    setOverview(current => node ? { target, node } : current?.target.id === target.id ? undefined : current);
+  }, []);
   useEffect(() => {
     if (!vaultDirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
@@ -494,10 +499,11 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
                                     authorize={openOAuth}
                                     editChannel={setEditingChannel}
                                     remove={setDeleting}
+                                    selectOverview={selectOverview}
                                   />
                                 ))}
                                 {readOnly.map((account, index) => (
-                                  <LegacyAccountCard key={`${account.name}-${index}`} account={account} />
+                                  <LegacyAccountCard key={`${account.name}-${index}`} account={account} selectOverview={selectOverview} />
                                 ))}
                               </div>
                             </section>
@@ -527,7 +533,8 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
           {view === "proxy" && (
             <ProxyView capabilities={capabilities} accounts={routable} />
           )}
-          <TwoFactor active={view === "twofactor"} dirty={vaultDirty} onDirty={setVaultDirty} api={api} accounts={accounts} />
+          <TwoFactor active={view === "twofactor"} inline={view === "accounts" ? overview : undefined}
+            dirty={vaultDirty} onDirty={setVaultDirty} api={api} accounts={accounts} />
           <p id="status" role="status" className={notice === "数据已更新" || !notice ? "visually-hidden" : "status-message"}>
             {notice}
           </p>
@@ -598,18 +605,46 @@ function AccountStatus({ enabled, managementOnly = false }: { enabled: boolean; 
   );
 }
 
-function LegacyAccountCard({ account }: { account: LegacyAccount }) {
+type SelectOverview = (target: InlineAccount, node: HTMLDivElement | null) => void;
+
+function useOverview(target: InlineAccount, select: SelectOverview) {
+  const slot = useRef<HTMLDivElement>(null);
+  const latest = useRef(target);
+  useEffect(() => {
+    latest.current = target;
+  }, [target]);
+  useEffect(() => () => select(latest.current, null), [target.id, select]);
+  return {
+    slot,
+    onSummaryClick: (event: MouseEvent<HTMLElement>) => {
+      const details = event.currentTarget.parentElement;
+      if (details instanceof HTMLDetailsElement && details.open) select(target, null);
+    },
+    onToggle: (event: ToggleEvent<HTMLDetailsElement>) => {
+      if (event.target === event.currentTarget) select(target, event.currentTarget.open ? slot.current : null);
+    },
+  };
+}
+
+function LegacyAccountCard({ account, selectOverview }: { account: LegacyAccount; selectOverview: SelectOverview }) {
   const label = account.email ?? account.name;
+  const { slot, onToggle, onSummaryClick } = useOverview({
+    id: `legacy:${JSON.stringify([account.provider, account.name, account.email ?? ""])}`,
+    legacyCredential: accountKindNames[legacyKind(account)],
+  }, selectOverview);
   return (
     <article className="account-card inherited-account" aria-label={label}>
-      <div className="account-row">
-        <ChannelMark id={account.provider} />
-        <div className="account-identity">
-          <strong>{label}</strong>
-          <span>旧 CLIProxyAPI · 只读</span>
-        </div>
-        <AccountStatus enabled={account.enabled} />
-      </div>
+      <details name="account-overview" className="account-details" onToggle={onToggle}>
+        <summary className="account-row" onClick={onSummaryClick}>
+          <ChevronDown className="account-chevron" size={16} aria-hidden="true" />
+          <span className="account-identity">
+            <strong>{label}</strong>
+            <span>旧 CLIProxyAPI · 只读</span>
+          </span>
+          <AccountStatus enabled={account.enabled} />
+        </summary>
+        <div className="account-expanded" ref={slot} />
+      </details>
     </article>
   );
 }
@@ -622,6 +657,7 @@ function AccountCard({
   authorize,
   editChannel,
   remove,
+  selectOverview,
 }: {
   account: Account;
   api: Api;
@@ -630,9 +666,11 @@ function AccountCard({
   authorize: (account: Account) => void;
   editChannel: (account: Account) => void;
   remove: (account: Account) => void;
+  selectOverview: SelectOverview;
 }) {
   const [busy, setBusy] = useState(false);
   const oauth = isOAuth(account);
+  const { slot, onToggle, onSummaryClick } = useOverview({ id: account.id }, selectOverview);
   async function run(path: string, method = "POST", body = "{}") {
     setBusy(true);
     try {
@@ -650,8 +688,8 @@ function AccountCard({
       className={`account-card ${account.enabled ? "" : "disabled-card"}`}
       aria-labelledby={`name-${account.id}`}
     >
-      <details className="account-details">
-        <summary className="account-row">
+      <details name="account-overview" className="account-details" onToggle={onToggle}>
+        <summary className="account-row" onClick={onSummaryClick}>
           <ChevronDown className="account-chevron" size={16} aria-hidden="true" />
           <span className="account-identity">
             <strong id={`name-${account.id}`}>{account.name}</strong>
@@ -660,38 +698,42 @@ function AccountCard({
           <AccountStatus enabled={account.enabled} managementOnly={oauth} />
         </summary>
         <div className="account-expanded">
+          <div ref={slot} />
           {account.note && <p className="account-note">{account.note}</p>}
-          <div className="card-body">
-            {oauth ? (
-              <QuotaDisplay account={account} />
-            ) : (
-              <>
-                <span className="field-caption">接入模型</span>
-                <div className="model-tags">
-                  {account.models.map((model) => (
-                    <span key={model}>{model}</span>
-                  ))}
-                </div>
-                <p className="endpoint-text">{account.base_url}</p>
-              </>
-            )}
-          </div>
-          <div className="account-meta">
-            {oauth ? (
-              <>
-                <ShieldCheck size={14} />
-                {account.codex?.expires_at == null
-                  ? "凭据到期时间未知"
-                  : `到期 ${new Date(account.codex.expires_at).toLocaleString("zh-CN")}`}
-                {account.codex?.plan_type && <span className="management-only">{account.codex.plan_type}</span>}
-              </>
-            ) : (
-              <>
-                <Server size={14} />
-                {account.enabled ? "参与 API 中转" : "已从中转池停用"}
-              </>
-            )}
-          </div>
+          <details className="account-secondary">
+            <summary>接入详情</summary>
+            <div className="card-body">
+              {oauth ? (
+                <QuotaDisplay account={account} />
+              ) : (
+                <>
+                  <span className="field-caption">接入模型</span>
+                  <div className="model-tags">
+                    {account.models.map((model) => (
+                      <span key={model}>{model}</span>
+                    ))}
+                  </div>
+                  <p className="endpoint-text">{account.base_url}</p>
+                </>
+              )}
+            </div>
+            <div className="account-meta">
+              {oauth ? (
+                <>
+                  <ShieldCheck size={14} />
+                  {account.codex?.expires_at == null
+                    ? "凭据到期时间未知"
+                    : `到期 ${new Date(account.codex.expires_at).toLocaleString("zh-CN")}`}
+                  {account.codex?.plan_type && <span className="management-only">{account.codex.plan_type}</span>}
+                </>
+              ) : (
+                <>
+                  <Server size={14} />
+                  {account.enabled ? "参与 API 中转" : "已从中转池停用"}
+                </>
+              )}
+            </div>
+          </details>
           <div className="card-actions">
             {!oauth && (
               <button className="ghost" type="button" disabled={busy} onClick={() => editChannel(account)}>

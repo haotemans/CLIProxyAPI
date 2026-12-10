@@ -108,17 +108,19 @@ account and its first method. A labeled authenticator link must match the
 selected account; this prevents attaching another account's code by mistake.
 Existing vault files open without conversion.
 
-The selected account's overview shows a masked local secret, a reveal-on-demand
-authenticator code, remaining quota windows, and today's metered tokens (UTC).
-Add **本机密钥 / 密码** to store a value in the encrypted vault; an existing API
-key stored on the proxy is never fetched or displayed. A revealed local value
-is masked again after 20 seconds or when switching accounts.
+In **账户管理**, expand an account in its channel to see its overview:
+a masked local secret, an on-demand authenticator code, remaining quota
+windows, and today's metered tokens (UTC). Open or unlock the local vault
+there to attach an existing vault account or add a new secret or factor.
+Existing encrypted bindings are preserved. The standalone **两步验证** page
+is for organizing vault records, not for routing metrics.
 
-Choose **关联路由账号** explicitly to attribute metrics to a RouteDeck account.
-There is no automatic match by email or label. Quota percentages are from the
-linked account's last available upstream snapshot, not a Google-wide balance.
-Token totals are from the local proxy and exclude unmetered requests. Missing
-quota or usage appears as unavailable, not as zero.
+A manually entered **本机密钥 / 密码** is saved only to the encrypted vault;
+the proxy API key is never fetched or displayed. Closing or switching cards
+locks the view, and a revealed local password is masked after 20 seconds.
+The quota and usage belong to the expanded routing account, not to its
+linked vault identity. Inventory-only rows from the old CLIProxyAPI folder
+can retain a local vault association, but do not report quota or proxy usage.
 
 - Add an authenticator setup key (Base32) or a standard `otpauth://totp` URI.
   Google Authenticator-style time-based codes are generated locally; HOTP,

@@ -3004,3 +3004,34 @@
     .snapshot-cell { min-block-size: auto; }
   }
 }
+
+@layer routedeck {
+  .account-details { box-sizing: border-box; }
+  .inline-account-overview {
+    container: account-overview / inline-size;
+    padding-block-end: 0.55rem;
+  }
+  .inline-account-overview .snapshot-grid { margin-block-start: 0.1rem; }
+  .inline-vault { padding-block: 0.4rem; border-block-end: 1px solid var(--line); }
+  .inline-vault-actions { margin-block-end: 0.3rem; }
+  .inline-vault .factor-gate { margin-block: 0.55rem; padding: 0.75rem; }
+  .inline-vault .snapshot-link { margin-block: 0.5rem; }
+  .inline-account-overview :is(button, select) { box-sizing: border-box; min-block-size: 2.75rem; }
+  .inline-account-overview .snapshot-cell > button { justify-self: start; }
+  .account-secondary > summary {
+    cursor: pointer;
+    border-radius: 0.45rem;
+    padding: 0.35rem 0.45rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  @container account-overview (width > 47rem) {
+    .inline-account-overview .snapshot-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+  @container account-overview (width < 30rem) {
+    .inline-account-overview .snapshot-link { grid-template-columns: minmax(0, 1fr); }
+  }
+  @container account-overview (width < 18rem) {
+    .inline-account-overview .snapshot-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+}

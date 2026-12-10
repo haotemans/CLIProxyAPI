@@ -117,7 +117,7 @@ export function validateFactors(value: unknown): Factor[] {
         ids.has(factor.id) || !valueOk(factor.service, 80) || !valueOk(factor.account, 160) ||
         typeof factor.type !== "string" || !Object.hasOwn(factorNames, factor.type)) throw invalid();
     ids.add(factor.id);
-    if (factor.linkedAccountId !== undefined && !valueOk(factor.linkedAccountId, 200)) throw invalid();
+    if (factor.linkedAccountId !== undefined && !valueOk(factor.linkedAccountId, 2048)) throw invalid();
     if (factor.type === "totp") {
       const otp = factor.otp;
       if (!isRecord(otp) || typeof otp.secret !== "string" ||
