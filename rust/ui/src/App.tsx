@@ -23,7 +23,6 @@ import {
   Server,
   ShieldCheck,
   Trash2,
-  Zap,
 } from "lucide-react";
 import type { Account, Api, AccountKind, Bucket, Capabilities, Channel, LegacyAccount, LegacyInventory, Protocol, Summary } from "./types";
 import {
@@ -323,7 +322,6 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
       : inventory.skipped
         ? `有 ${inventory.skipped} 个文件无法读取或识别，未计入渠道数量。`
         : "";
-  const enabled = [...accounts, ...legacy].filter((account) => account.enabled).length;
   const tokenRows = new Map(today.rows.map(row => [row.key, row]));
   const routable = accounts.filter((account) => account.enabled && !isOAuth(account));
   function openOAuth(account?: Account) {
@@ -412,31 +410,6 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
               </button>
             </div>}
           </div>
-          {view === "proxy" && <section className="metrics" aria-label="今日概览">
-            <Metric
-              icon={<LayoutGrid />}
-              label="全部账户"
-              value={totalAccounts}
-              id="account-count"
-              detail={`${enabled} 个已启用`}
-            />
-            <Metric
-              icon={<Zap />}
-              label="今日请求"
-              value={today.totals.requests}
-            />
-            <Metric
-              icon={<Activity />}
-              label="今日 Token"
-              value={today.totals.total_tokens}
-              detail={today.totals.unmetered_requests ? `${today.totals.unmetered_requests} 次未计量` : undefined}
-            />
-            <Metric
-              icon={<Server />}
-              label="可中转账户"
-              value={routable.length}
-            />
-          </section>}
           {view === "accounts" && (
             <section id="accounts-view" className="account-deck tile-deck" aria-labelledby="accounts-heading">
               <h2 id="accounts-heading" className="visually-hidden">渠道与账号</h2>
@@ -586,7 +559,8 @@ function Workspace({ api, logout }: { api: Api; logout: () => void }) {
             />
           )}
           {view === "proxy" && (
-            <ProxyView capabilities={capabilities} accounts={routable} outputAccount={outputAccount} onOutputAccount={setOutputAccount} />
+            <ProxyView capabilities={capabilities} accounts={routable} outputAccount={outputAccount} onOutputAccount={setOutputAccount}
+              onAdd={() => { setChannel("all"); setView("accounts"); setDialog("add"); }} />
           )}
           <TwoFactor active={view === "twofactor"} inline={view === "accounts" ? overview : undefined}
             dirty={vaultDirty} onDirty={setVaultDirty} api={api} accounts={accounts} />
@@ -692,29 +666,6 @@ function AccountInspector({ account, legacy, bucket, refNode, opener, onManage, 
       </button>
     </div>
   </aside>;
-}
-
-function Metric({
-  icon,
-  label,
-  value,
-  detail,
-  id,
-}: {
-  icon: ReactNode;
-  label: string;
-  value: number | null;
-  detail?: string;
-  id?: string;
-}) {
-  return (
-    <article className="metric">
-      <span className="metric-icon">{icon}</span>
-      <p>{label}</p>
-      <strong id={id}>{num(value)}</strong>
-      {detail && <small>{detail}</small>}
-    </article>
-  );
 }
 
 type SelectOverview = (target: InlineAccount, node: HTMLDivElement | null) => void;
@@ -1147,11 +1098,13 @@ function ProxyView({
   accounts,
   outputAccount,
   onOutputAccount,
+  onAdd,
 }: {
   capabilities?: Capabilities;
   accounts: Account[];
   outputAccount: string;
   onOutputAccount: (id: string) => void;
+  onAdd: () => void;
 }) {
   const origin = import.meta.env.DEV
     ? "http://127.0.0.1:8318"
@@ -1160,10 +1113,16 @@ function ProxyView({
   const [copied, setCopied] = useState("");
   const selected = capabilities?.pinned_api ? accounts.find(account => account.id === outputAccount) : undefined;
   const unavailable = Boolean(outputAccount && !selected);
+  const lastSingle = useRef(outputAccount);
+  const selectOutput = (id: string) => {
+    if (id) lastSingle.current = id;
+    setCopied("");
+    onOutputAccount(id);
+  };
   const [poolProtocol, setPoolProtocol] = useState<Protocol>("openai");
   const protocol = selected?.protocol ?? poolProtocol;
   const root = selected ? `${origin}/by-account/${encodeURIComponent(selected.id)}` : origin;
-  const base = unavailable ? "" : protocol === "openai" ? `${root}/v1` : root;
+  const base = unavailable || !accounts.length ? "" : protocol === "openai" ? `${root}/v1` : root;
   const endpoint = {
     openai: "/v1/chat/completions",
     anthropic: "/v1/messages",
@@ -1185,121 +1144,86 @@ function ProxyView({
       setCopied("链接已选中，请手动复制。");
     }
   }
+  const protocolLabel = { openai: "OpenAI 兼容", anthropic: "Anthropic", gemini: "Gemini" }[protocol];
   return (
-    <section id="proxy-view">
-      <div className="proxy-hero">
-        <div className="proxy-icon">
-          <Server />
-        </div>
-        <div>
-          <h2>中转状态</h2>
-        </div>
-        <span className="pill">
-          <i />
-          {accounts.length} 个可中转账户
-        </span>
+    <section id="proxy-view" className="personal-connect" aria-labelledby="connection-title">
+      <div className="connection-intro">
+        <div><h2 id="connection-title">连接你的客户端</h2><p>选用哪些账号，再复制 API 地址。</p></div>
+        <span className="connection-count">{num(accounts.length)} 个可用账号</span>
       </div>
-      <div className="proxy-grid">
-        <section className="panel">
-          <div className="section-heading">
-            <div>
-              <h2>客户端接入</h2>
-            </div>
-            <KeyRound size={20} />
+      {capabilities?.pinned_api && (
+        <div className="output-choices" role="group" aria-label="选用账号">
+          <button type="button" data-output="pool" aria-pressed={!outputAccount} onClick={() => selectOutput("")}>
+            <Layers2 aria-hidden="true" />
+            <span><strong>全部账号</strong><small>自动选择可用账号</small></span>
+          </button>
+          <button type="button" data-output="single" aria-pressed={Boolean(outputAccount)} disabled={!accounts.length}
+            onClick={() => selectOutput(selected?.id ?? accounts.find(account => account.id === lastSingle.current)?.id ?? accounts[0]?.id ?? "")}>
+            <KeyRound aria-hidden="true" />
+            <span><strong>单个账号</strong><small>只使用你选的账号</small></span>
+          </button>
+        </div>
+      )}
+      <div className="connection-card">
+        {!accounts.length && !unavailable && (
+          <div className="connection-empty">
+            <div><strong>先添加一个 API Key</strong><p>订阅和只读账号不能用于中转。</p></div>
+            <button type="button" className="secondary" onClick={onAdd}><Plus size={16} aria-hidden="true" /> 添加 API Key</button>
           </div>
-          <div className="connection-form">
-            {capabilities?.pinned_api && <>
-              <label htmlFor="proxy-output">输出范围</label>
-              <select id="proxy-output" value={outputAccount} onChange={event => { setCopied(""); onOutputAccount(event.target.value); }}>
-                <option value="">合并输出 · 账号池</option>
-                {unavailable && <option value={outputAccount} disabled>原账号已不可用</option>}
-                {accounts.map(account => <option key={account.id} value={account.id}>{account.name} · {channelNames[accountChannel(account)]}</option>)}
-              </select>
-              <p className="hint">{unavailable ? "该账号已停用或删除。请重新选择出口。" : selected ? "仅使用此账号，不会回退到账号池。" : "按协议和模型在已启用账号中轮询。"}</p>
-            </>}
-            {!outputAccount && <>
-              <label htmlFor="proxy-protocol">客户端协议</label>
+        )}
+        {capabilities?.pinned_api && Boolean(outputAccount) && (
+          <label className="connection-account">使用账号
+            <select id="proxy-output" value={outputAccount} onChange={event => selectOutput(event.target.value)}>
+              {unavailable && <option value={outputAccount} disabled>原账号已不可用</option>}
+              {accounts.map(account => <option key={account.id} value={account.id}>{account.name} · {channelNames[accountChannel(account)]}</option>)}
+            </select>
+          </label>
+        )}
+        {unavailable && <p className="connection-warning" role="status">原账号已停用或删除。请重新选择，地址不会自动改用其他账号。</p>}
+        {(base || unavailable) && <>
+          <div className="address-heading"><label htmlFor="proxy-base">API 地址</label><span>{protocolLabel}</span></div>
+          <div className="copy-field">
+            <input ref={input} id="proxy-base" value={base} readOnly placeholder="没有可复制的地址" />
+            <button type="button" className="secondary" onClick={() => void copy()} disabled={!base} aria-label="复制中转地址">
+              {copied === "已复制" ? <Check size={17} aria-hidden="true" /> : <Copy size={17} aria-hidden="true" />} {copied === "已复制" ? "已复制" : "复制地址"}
+            </button>
+          </div>
+          <p role="status" className={copied ? "connection-feedback" : "visually-hidden"}>{copied}</p>
+          <p className="connection-key"><ShieldCheck size={18} aria-hidden="true" />客户端的 API Key 填 RouteDeck 中转密钥，不填管理密钥。</p>
+        </>}
+      </div>
+      <details id="proxy-advanced" className="connection-advanced">
+        <summary>高级设置与请求示例</summary>
+        <div className="connection-advanced-body">
+          {!outputAccount && (
+            <label className="connection-account">客户端协议
               <select id="proxy-protocol" value={poolProtocol} onChange={event => { setCopied(""); setPoolProtocol(event.target.value as Protocol); }}>
                 <option value="openai">OpenAI 兼容</option>
                 <option value="anthropic">Anthropic</option>
                 <option value="gemini">Gemini</option>
               </select>
-            </>}
-            <label htmlFor="proxy-base">{protocol === "openai" ? "OpenAI 兼容 Base URL" : protocol === "anthropic" ? "Anthropic 服务地址" : "Gemini 服务地址"}</label>
-            <div className="copy-field">
-              <input
-                ref={input}
-                id="proxy-base"
-                value={base}
-                readOnly
-              />
-              <button
-                className="secondary"
-                onClick={() => void copy()}
-                disabled={!base}
-                aria-label="复制中转地址"
-              >
-                {copied === "已复制" ? <Check /> : <Copy />}
-              </button>
-            </div>
-            <p role="status" className="hint">
-              {copied}
-            </p>
-            <div className="info-note">
-              <ShieldCheck size={20} />
-              <p>
-                客户端用 <code>CPA_PROXY_KEY</code>，不要填管理密钥。
-              </p>
-            </div>
-            <label htmlFor="proxy-example">请求示例</label>
-            <textarea
-              id="proxy-example"
-              readOnly
-              rows={5}
-              value={base ? `curl "${root}${endpoint}" -H "Authorization: Bearer $CPA_PROXY_KEY" -H "Content-Type: application/json" -d '${payload}'` : ""}
-            />
-            <p className="hint">示例不会自动执行，也不会消耗模型额度。</p>
-          </div>
-        </section>
-        <section className="panel">
-          <div className="section-heading">
-            <div>
-              <h2>中转能力</h2>
-            </div>
-            <Activity size={20} />
-          </div>
+            </label>
+          )}
+          <p className="hint">全部账号会按模型和协议选择。单个账号不可用时不会回退到账号池。</p>
+          <label htmlFor="proxy-example">请求示例</label>
+          <textarea id="proxy-example" readOnly rows={4}
+            value={base ? `curl "${root}${endpoint}" -H "Authorization: Bearer $CPA_PROXY_KEY" -H "Content-Type: application/json" -d '${payload}'` : ""} />
+          <p className="hint"><code>CPA_PROXY_KEY</code> 是配置中的中转密钥。示例不会自动执行。</p>
           <dl className="capability-list">
             {[
               ["流式响应", capabilities?.streaming],
-              ["OAuth 账户代理", capabilities?.oauth_proxy],
+              ["OAuth 账号中转", capabilities?.oauth_proxy],
               ["跨协议转换", capabilities?.cross_protocol_translation],
               ["WebSocket", capabilities?.websocket],
             ].map(([name, supported]) => (
               <div key={String(name)}>
                 <dt>{name}</dt>
-                <dd className={supported ? "supported" : ""}>
-                  {supported == null ? "未知" : supported ? "已支持" : "迁移中"}
-                </dd>
+                <dd className={supported ? "supported" : ""}>{supported == null ? "未知" : supported ? "已支持" : "暂不支持"}</dd>
               </div>
             ))}
           </dl>
-          <div className="route-list">
-            <h3>原生 API 路由</h3>
-            {[
-              "/v1/chat/completions",
-              "/v1/responses",
-              "/v1/messages",
-              "/v1/messages/count_tokens",
-              "/v1beta/models/{model}:generateContent",
-              "/v1beta/models/{model}:streamGenerateContent",
-              "/v1beta/models/{model}:countTokens",
-              "/v1/models",
-            ].map((route) => (
-              <code key={route}>{route}</code>
-            ))}
-          </div>
-        </section>
-      </div>
+        </div>
+      </details>
     </section>
   );
 }

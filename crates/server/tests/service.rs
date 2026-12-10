@@ -461,29 +461,35 @@ async fn single_account_outputs_are_authenticated_and_never_fall_back() {
     let state = state().await;
     let a = state
         .accounts
-        .create(serde_json::from_value(json!({
-            "name":"A","protocol":"openai","base_url":format!("http://{address}/v1"),
-            "models":["shared","only-a"],"api_key":"fixture-key-a"
-        }))
-        .unwrap())
+        .create(
+            serde_json::from_value(json!({
+                "name":"A","protocol":"openai","base_url":format!("http://{address}/v1"),
+                "models":["shared","only-a"],"api_key":"fixture-key-a"
+            }))
+            .unwrap(),
+        )
         .await
         .unwrap();
     let b = state
         .accounts
-        .create(serde_json::from_value(json!({
-            "name":"B","protocol":"openai","base_url":format!("http://{address}/v1"),
-            "models":["shared","only-b"],"api_key":"fixture-key-b"
-        }))
-        .unwrap())
+        .create(
+            serde_json::from_value(json!({
+                "name":"B","protocol":"openai","base_url":format!("http://{address}/v1"),
+                "models":["shared","only-b"],"api_key":"fixture-key-b"
+            }))
+            .unwrap(),
+        )
         .await
         .unwrap();
     let gemini = state
         .accounts
-        .create(serde_json::from_value(json!({
-            "name":"G","protocol":"gemini","base_url":format!("http://{address}/v1beta"),
-            "models":["test-gemini"],"api_key":"fixture-key-gemini"
-        }))
-        .unwrap())
+        .create(
+            serde_json::from_value(json!({
+                "name":"G","protocol":"gemini","base_url":format!("http://{address}/v1beta"),
+                "models":["test-gemini"],"api_key":"fixture-key-gemini"
+            }))
+            .unwrap(),
+        )
         .await
         .unwrap();
     let app = router(state.clone());
