@@ -1,7 +1,5 @@
-import { Clipboard, effect, mount, openUrl, Picker, platform, Scroll, signal, Text, View, type JSX } from "nsh";
+import { Clipboard, effect, openUrl, Picker, platform, Scroll, signal, Text, View, type JSX } from "nsh";
 import { Button, Input } from "nsh/base";
-import { Window } from "nsh/desktop";
-import { DesktopServer } from "cpa-desktop";
 
 type Protocol = "openai" | "anthropic" | "gemini";
 type ViewName = "accounts" | "usage" | "proxy";
@@ -30,15 +28,6 @@ const number = (value: number | null | undefined) => value == null ? "未知" : 
 const errorText = (error: unknown) => error instanceof Error ? error.message : "操作失败，请重试。";
 const providerName = (protocol: Protocol) => ({ openai: "OpenAI", anthropic: "Claude", gemini: "Gemini" })[protocol];
 const oauth = (account: Account) => account.credential_kind === "codex_oauth";
-
-const serviceOrigin = signal("");
-const serviceReady = signal(platform.os === "web");
-const serviceError = signal("");
-if (platform.os !== "web") {
-  void DesktopServer.start()
-    .then((origin) => { serviceOrigin.set(origin); serviceReady.set(true); })
-    .catch((cause) => serviceError.set(errorText(cause)));
-}
 
 function apiFor(key: () => string, origin: () => string): Api {
   return async <T,>(path: string, options: RequestInit = {}) => {
@@ -94,21 +83,24 @@ function Action(props: { label: string; onPress: () => void; quiet?: boolean; da
   );
 }
 
-function App() {
+export function App(props: { serviceOrigin: SignalValue<string>; serviceReady: SignalValue<boolean>; serviceError: SignalValue<string> }) {
   const key = signal("");
   const connected = signal(false);
   const busy = signal(false);
   const error = signal("");
-  const api = apiFor(() => key(), () => serviceOrigin());
+  const api = apiFor(() => key(), () => props.serviceOrigin());
   const login = async () => {
     error.set(""); busy.set(true);
     try { await api<{ accounts: Account[] }>("/accounts"); connected.set(true); }
     catch (cause) { error.set(errorText(cause)); }
     finally { busy.set(false); }
   };
+  const serviceStatus = platform.os === "web"
+    ? "管理服务由当前网页地址提供。"
+    : props.serviceError() || (props.serviceReady() ? "本地 Rust 服务已启动。" : "正在启动本地 Rust 服务…");
   return <View style={{ flex: 1, backgroundColor: bg }}>
-    <If when={!connected()}><Login keyValue={key} busy={busy} error={error} serviceReady={serviceReady()} serviceFailed={!!serviceError()} serviceStatus={platform.os === "web" ? "管理服务由当前网页地址提供。" : serviceError() || (serviceReady() ? "本地 Rust 服务已启动。" : "正在启动本地 Rust 服务…")} login={login} /></If>
-    <If when={connected()}><Workspace api={api} serviceOrigin={serviceOrigin} logout={() => { key.set(""); connected.set(false); }} /></If>
+    <If when={!connected()}><Login keyValue={key} busy={busy} error={error} serviceReady={props.serviceReady()} serviceFailed={!!props.serviceError()} serviceStatus={serviceStatus} login={login} /></If>
+    <If when={connected()}><Workspace api={api} serviceOrigin={props.serviceOrigin} logout={() => { key.set(""); connected.set(false); }} /></If>
   </View>;
 }
 
@@ -492,5 +484,3 @@ function Proxy(props: { capabilities?: Capabilities; count: number; serviceOrigi
     <Text style={{ color: muted, fontSize: 12 }}>请求不会自动执行；页面不会发送测试请求或消耗模型额度。</Text>
   </View>;
 }
-
-mount(() => platform.os === "web" ? <App /> : <Window id="main">{App}</Window>);

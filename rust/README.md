@@ -35,7 +35,7 @@ No local Rust compiler installation is required for this workflow.
 | Legacy YAML and historical database import | Pending; no automatic writes to legacy data |
 | Local CLI account switching, tray, instance management | Pending |
 | Home control plane, optional stores, plugins, hot reload, SDK parity | Pending |
-| Installers, signing, updater, release publication | Pending; CI currently uploads executable artifacts |
+| Installers, signing, updater, release publication | Pending; CI uploads backend and NativeShell build artifacts |
 
 `GET /api/v1/capabilities` exposes the implemented subset. OAuth credentials cannot
 be imported as API keys. Unsupported legacy routes return 404; no success-shaped
@@ -55,12 +55,13 @@ target under its display-name directory in `rust/ui/dist`. CI uploads that
 directory as the `account-center-web` artifact root, then downloads its files
 into `rust/ui/dist` for every backend and desktop build. Axum embeds the full
 package, including its hashed JavaScript, WebAssembly runtime, manifest, and
-assets, and serves the correct MIME type for each file. NativeShell packages the
-same TSX app for macOS, Windows, and Linux, linking the Rust desktop module and
-starting the Axum service inside the desktop process. The service chooses an
-available loopback port, which the UI receives from the native module. Download
-the Web or desktop artifact from a successful workflow run; do not compile Rust
-against the unbuilt Web source tree.
+assets, and serves the correct MIME type for each file. NativeShell uses separate
+Web and desktop entry points around the shared `App.tsx` screens. It packages the
+desktop entry for macOS, Windows, and Linux, linking the Rust module and starting
+Axum inside the desktop process. The service chooses an available loopback port,
+which the UI receives from the native module. Download the Web or desktop
+artifact from a successful workflow run; do not compile Rust against the unbuilt
+Web source tree.
 
 Push a Rust change or manually run `Rust Web and Desktop`. It resolves a single
 dependency lockfile and shares it across Linux, Windows, and macOS build jobs.

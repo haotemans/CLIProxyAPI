@@ -12,8 +12,8 @@
 
 - `crates/core/`: configuration, accounts, encrypted credentials, SQLite accounting, payload rules, and shared domain logic; no UI host dependencies.
 - `crates/server/`: Axum APIs, authentication, native protocol transports, and standalone server; never launches Go.
-- `crates/desktop/`: NativeShell Rust module linked into the shared TSX app. On desktop it starts the same Axum service in-process and returns its loopback origin; the Web build has a harmless native-service stub.
-- `rust/ui/`: shared NativeShell TSX app for Web and native desktop. Use NSH signals and native elements, not React or DOM APIs. Build its ignored `dist/` with the pinned `nsh` CLI in CI before compiling Rust binaries; Axum embeds the complete static package for browser use, while NativeShell packages the desktop UI and Rust service together.
+- `crates/desktop/`: NativeShell Rust module linked only into the desktop TSX entry. It starts the same Axum service in-process and returns its loopback origin.
+- `rust/ui/`: shared NativeShell TSX screens with separate `Web.tsx` and `Desktop.tsx` entry points. Use NSH signals and native elements, not React or DOM APIs. Build its ignored `dist/` with the pinned `nsh` CLI in CI before compiling Rust binaries; Axum embeds the complete static package for browser use, while NativeShell packages the desktop UI and Rust service together.
 - `rust/README.md`: honest compatibility matrix, configuration, and operational instructions.
 - Provider adapters must declare supported credential kinds and protocols. Imported OAuth tokens are not generic API keys.
 - Preserve the canonical reasoning representation followed by per-provider translation.

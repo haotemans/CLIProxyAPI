@@ -1,6 +1,7 @@
 {
   "name": "CPA Account Center",
   "id": "io.cliproxy.account-center",
+  "entry": "Web.tsx",
   "version": "0.1.0",
   "build": 1,
   "nsh": "^0.9",
@@ -12,7 +13,7 @@
   },
   "application": { "quitMode": "lastWindowClosed" },
   "dependencies": {
-    "cpa-desktop": { "path": "../../crates/desktop" }
+    "cpa-desktop": { "path": "../../crates/desktop", "targets": ["macos", "windows", "linux"] }
   },
   "capabilities": {
     "network": {

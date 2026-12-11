@@ -149,7 +149,9 @@ jobs:
           "$env:LOCALAPPDATA\nsh\bin" >> $env:GITHUB_PATH
       - name: Package NativeShell desktop app
         working-directory: rust/ui
-        run: nsh package --target ${{ matrix.target }} --out desktop-dist
+        run: |
+          nsh check Desktop.tsx
+          nsh package Desktop.tsx --target ${{ matrix.target }} --out desktop-dist
       - uses: actions/upload-artifact@v4
         with:
           name: cpa-desktop-${{ matrix.os }}
@@ -165,8 +167,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
       - name: Install NativeShell 0.9.0
         env:
           NSH_VERSION: v0.9.0
@@ -176,8 +176,8 @@ jobs:
       - name: Check and package the NativeShell Web app
         working-directory: rust/ui
         run: |
-          nsh check
-          nsh package --target web --out dist
+          nsh check Web.tsx
+          nsh package Web.tsx --target web --out dist
       - uses: actions/upload-artifact@v4
         with:
           name: account-center-web
