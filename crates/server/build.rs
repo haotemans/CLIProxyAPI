@@ -1,9 +1,20 @@
 use std::{env, fs, path::Path};
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_EMBED_UI");
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").expect("manifest directory");
     let manifest = Path::new(&manifest_dir);
     let dist = manifest.join("../../rust/ui/dist");
+    let out = env::var("OUT_DIR").expect("build output directory");
+    if env::var_os("CARGO_FEATURE_EMBED_UI").is_none() {
+        fs::write(
+            Path::new(&out).join("static_assets.rs"),
+            "pub fn get(_path: &str) -> Option<(&'static [u8], &'static str)> { None }\n",
+        )
+        .expect("write empty static asset table");
+        return;
+    }
+
     let mut files = Vec::new();
     collect(&dist, &dist, &mut files);
     files.sort();
@@ -23,7 +34,6 @@ fn main() {
     }
     source.push_str("        _ => None,\n    }\n}\n");
 
-    let out = env::var("OUT_DIR").expect("build output directory");
     fs::write(Path::new(&out).join("static_assets.rs"), source)
         .expect("write embedded asset table");
 }

@@ -1,6 +1,6 @@
 # Rust Account Center migration
 
-The target is a fully Rust backend, a browser UI, and a Tauri desktop application,
+The target is a fully Rust backend, a browser UI, and a NativeShell desktop application,
 with no Go runtime or sidecar dependency. The Rust service now includes API-key
 management and Codex subscription-account import/refresh/quota. **It is not yet a replacement for all legacy
 CLIProxyAPI features.** Legacy Go files remain available as a behavioral reference.
@@ -15,7 +15,7 @@ No local Rust compiler installation is required for this workflow.
 | --- | --- |
 | Standalone Axum backend without Go | Implemented; CI verification required |
 | Shared browser/desktop management UI | Implemented; native runtime verification required |
-| Tauri desktop host with in-process Rust service | Implemented; native CI build required |
+| NativeShell desktop app with in-process Rust service | Implemented; native CI build required |
 | API-key accounts, enable/disable, deletion, search | Implemented |
 | Encrypted credentials; secret-free account responses | Implemented (AES-256-GCM with account-bound associated data) |
 | SQLite usage events, account/model/provider/day summaries and series | Implemented |
@@ -55,25 +55,22 @@ target under its display-name directory in `rust/ui/dist`. CI uploads that
 directory as the `account-center-web` artifact root, then downloads its files
 into `rust/ui/dist` for every backend and desktop build. Axum embeds the full
 package, including its hashed JavaScript, WebAssembly runtime, manifest, and
-assets, and serves the correct MIME type for each file. The current desktop executable keeps its Tauri
-host and in-process Rust service while displaying this same NativeShell Web
-package. These binaries need no Node.js at runtime. Download the build artifact
-for a standalone Web preview; do not compile Rust against the unbuilt source tree.
-
-The NativeShell app can also run on native desktop targets. Its standalone native
-run connects to the Rust server on `127.0.0.1:8318`; the current desktop executable
-keeps the in-process service and serves the Web target from the same origin.
+assets, and serves the correct MIME type for each file. NativeShell packages the
+same TSX app for macOS, Windows, and Linux, linking the Rust desktop module and
+starting the Axum service inside the desktop process. The service chooses an
+available loopback port, which the UI receives from the native module. Download
+the Web or desktop artifact from a successful workflow run; do not compile Rust
+against the unbuilt Web source tree.
 
 Push a Rust change or manually run `Rust Web and Desktop`. It resolves a single
 dependency lockfile and shares it across Linux, Windows, and macOS build jobs.
-Formatting, Clippy, backend tests, release backend builds, Tauri builds, and shared
-UI syntax checks are separate jobs. An initial missing Cargo.lock is generated
-by the resolve job; download `rust-dependency-lock` and commit it before release.
-Subsequent commands use `--locked`.
+Formatting, Clippy, backend tests, release backend builds, NativeShell desktop
+packages, and shared UI checks are separate jobs. The resolve job updates and
+uploads `rust-dependency-lock`; use that lockfile for locked builds.
 
 If formatting fails, download `rust-format-patch`, apply the patch, and rerun CI.
-Artifacts are build outputs, not signed installers. Do not treat a workflow file
-as evidence that a build has actually passed.
+Artifacts are not signed for distribution. Do not treat a workflow file as
+evidence that a build has actually passed.
 
 ## Configuration and startup
 
@@ -85,9 +82,10 @@ as evidence that a build has actually passed.
    Keep this vault key stable and back it up separately: replacing it makes saved
    credentials unreadable. CI builds need no runtime secrets.
 4. Run `cpa-server --config /path/to/config.toml`, then visit
-   `http://127.0.0.1:8318/`. The desktop executable uses `CPA_CONFIG` for the config
-   path (default `rust/config.toml`), embeds the same Rust service, and chooses an
-   available loopback port. Both applications currently require environment setup.
+   `http://127.0.0.1:8318/`. The NativeShell desktop app reads `CPA_CONFIG` for the
+   config path (default `rust/config.toml`), starts the same Rust service in its
+   process, and chooses an available loopback port. Both applications currently
+   require environment setup.
 5. Sign in with the management key and add native API-key accounts. Use the proxy
    key, not the management key, in client requests.
 

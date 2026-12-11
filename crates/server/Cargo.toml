@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["embed-ui"]
+embed-ui = []
+
 [dependencies]
 anyhow.workspace = true
 async-stream = "0.3"

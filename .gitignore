@@ -2,6 +2,7 @@
 /target/
 rust/ui/.nsh/
 rust/ui/dist/
+rust/ui/desktop-dist/
 /.tools/
 /rust/config.toml
 *.sqlite

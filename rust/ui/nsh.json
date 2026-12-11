@@ -3,8 +3,16 @@
   "id": "io.cliproxy.account-center",
   "version": "0.1.0",
   "build": 1,
+  "nsh": "^0.9",
+  "icon": "assets/icon.png",
   "window": {
-    "title": "CPA Account Center"
+    "title": "CPA Account Center",
+    "defaultSize": { "width": 1280, "height": 840 },
+    "minSize": { "width": 720, "height": 540 }
+  },
+  "application": { "quitMode": "lastWindowClosed" },
+  "dependencies": {
+    "cpa-desktop": { "path": "../../crates/desktop" }
   },
   "capabilities": {
     "network": {

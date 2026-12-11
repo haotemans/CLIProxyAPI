@@ -1,6 +1,7 @@
 import { Clipboard, effect, mount, openUrl, Picker, platform, Scroll, signal, Text, View, type JSX } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
+import { DesktopServer } from "cpa-desktop";
 
 type Protocol = "openai" | "anthropic" | "gemini";
 type ViewName = "accounts" | "usage" | "proxy";
@@ -30,10 +31,18 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : "
 const providerName = (protocol: Protocol) => ({ openai: "OpenAI", anthropic: "Claude", gemini: "Gemini" })[protocol];
 const oauth = (account: Account) => account.credential_kind === "codex_oauth";
 
-function apiFor(key: () => string): Api {
+const serviceOrigin = signal("");
+const serviceReady = signal(platform.os === "web");
+const serviceError = signal("");
+if (platform.os !== "web") {
+  void DesktopServer.start()
+    .then((origin) => { serviceOrigin.set(origin); serviceReady.set(true); })
+    .catch((cause) => serviceError.set(errorText(cause)));
+}
+
+function apiFor(key: () => string, origin: () => string): Api {
   return async <T,>(path: string, options: RequestInit = {}) => {
-    const origin = platform.os === "web" ? "" : "http://127.0.0.1:8318";
-    const response = await fetch(`${origin}/api/v1${path}`, {
+    const response = await fetch(`${origin()}/api/v1${path}`, {
       ...options,
       credentials: "omit",
       cache: "no-store",
@@ -90,7 +99,7 @@ function App() {
   const connected = signal(false);
   const busy = signal(false);
   const error = signal("");
-  const api = apiFor(() => key());
+  const api = apiFor(() => key(), () => serviceOrigin());
   const login = async () => {
     error.set(""); busy.set(true);
     try { await api<{ accounts: Account[] }>("/accounts"); connected.set(true); }
@@ -98,12 +107,12 @@ function App() {
     finally { busy.set(false); }
   };
   return <View style={{ flex: 1, backgroundColor: bg }}>
-    <If when={!connected()}><Login keyValue={key} busy={busy} error={error} login={login} /></If>
-    <If when={connected()}><Workspace api={api} logout={() => { key.set(""); connected.set(false); }} /></If>
+    <If when={!connected()}><Login keyValue={key} busy={busy} error={error} serviceReady={serviceReady()} serviceFailed={!!serviceError()} serviceStatus={platform.os === "web" ? "管理服务由当前网页地址提供。" : serviceError() || (serviceReady() ? "本地 Rust 服务已启动。" : "正在启动本地 Rust 服务…")} login={login} /></If>
+    <If when={connected()}><Workspace api={api} serviceOrigin={serviceOrigin} logout={() => { key.set(""); connected.set(false); }} /></If>
   </View>;
 }
 
-function Login(props: { keyValue: SignalValue<string>; busy: SignalValue<boolean>; error: SignalValue<string>; login: () => Promise<void> }) {
+function Login(props: { keyValue: SignalValue<string>; busy: SignalValue<boolean>; error: SignalValue<string>; serviceReady: boolean; serviceFailed: boolean; serviceStatus: string; login: () => Promise<void> }) {
   return (
     <Scroll style={{ flex: 1 }}>
       <View style={{ minHeight: "100%", padding: 28, gap: 22, justifyContent: "center", alignItems: "center", backgroundColor: "#f3f0ff" }}>
@@ -120,8 +129,9 @@ function Login(props: { keyValue: SignalValue<string>; busy: SignalValue<boolean
             <Text style={{ color: ink, fontSize: 22, fontWeight: "700" }}>连接管理服务</Text>
             <Text style={{ color: muted, fontSize: 13 }}>输入 `CPA_MANAGEMENT_KEY` 对应的管理密钥。</Text>
             <Field label="管理密钥" value={props.keyValue()} onChange={(value) => props.keyValue.set(value)} secret placeholder="输入管理密钥" />
-            <Action label={props.busy() ? "正在连接…" : "进入工作台"} disabled={props.busy() || !props.keyValue().trim()} onPress={() => void props.login()} />
+            <Action label={props.busy() ? "正在连接…" : props.serviceReady ? "进入工作台" : props.serviceFailed ? "服务启动失败" : "正在启动服务…"} disabled={props.busy() || !props.serviceReady || !props.keyValue().trim()} onPress={() => void props.login()} />
             <Text style={{ color: "#bc3f4f", fontSize: 13 }}>{props.error()}</Text>
+            <Text style={{ color: props.serviceReady ? muted : "#bc3f4f", fontSize: 12 }}>{props.serviceStatus}</Text>
             <Text style={{ color: muted, fontSize: 12 }}>密钥只保存在当前运行中的界面状态中；退出后会清除。</Text>
           </View>
         </View>
@@ -134,7 +144,7 @@ function Tag(props: { text: string }) {
   return <View style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99, backgroundColor: "#ffffff", borderWidth: 1, borderColor: line }}><Text style={{ color: muted, fontSize: 12 }}>{props.text}</Text></View>;
 }
 
-function Workspace(props: { api: Api; logout: () => void }) {
+function Workspace(props: { api: Api; serviceOrigin: SignalValue<string>; logout: () => void }) {
   const accounts = signal<Account[]>([]);
   const today = signal<Summary>({ rows: [], totals: { requests: 0, total_tokens: null, unmetered_requests: 0 } });
   const capabilities = signal<Capabilities>();
@@ -224,7 +234,7 @@ function Workspace(props: { api: Api; logout: () => void }) {
             </View>
           </If>
           <If when={view() === "usage"}><Usage api={props.api} accounts={accounts()} revision={revision()} /></If>
-          <If when={view() === "proxy"}><Proxy capabilities={capabilities()} count={routable()} /></If>
+          <If when={view() === "proxy"}><Proxy capabilities={capabilities()} count={routable()} serviceOrigin={props.serviceOrigin} /></If>
           <Text style={{ color: muted, fontSize: 12 }}>{notice()}</Text>
           <View style={{ height: 20 }} />
         </View>
@@ -460,11 +470,11 @@ function Usage(props: { api: Api; accounts: Account[]; revision: number }) {
   </View>;
 }
 
-function Proxy(props: { capabilities?: Capabilities; count: number }) {
-  const origin = signal(platform.os === "web" ? "" : "http://127.0.0.1:8318");
+function Proxy(props: { capabilities?: Capabilities; count: number; serviceOrigin: SignalValue<string> }) {
+  const origin = signal(props.serviceOrigin());
   const copyStatus = signal("");
   effect(() => {
-    if (platform.os !== "web") return;
+    if (platform.os !== "web") { origin.set(props.serviceOrigin()); return; }
     void fetch("/healthz", { cache: "no-store" })
       .then((response) => origin.set(new URL(response.url).origin))
       .catch(() => origin.set(""));

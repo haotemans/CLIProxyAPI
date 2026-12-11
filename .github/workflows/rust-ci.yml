@@ -31,11 +31,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Resolve dependencies if the lockfile is not yet committed
+      - name: Resolve the workspace lockfile
         shell: bash
         run: |
-          if [ ! -f Cargo.lock ]; then cargo generate-lockfile; fi
-          cargo metadata --locked --format-version 1 --no-deps > /dev/null
+          cargo metadata --format-version 1 > /dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: rust-dependency-lock
@@ -105,39 +104,57 @@ jobs:
           if-no-files-found: error
 
   desktop:
-    name: Tauri desktop (${{ matrix.os }})
-    needs: [resolve, ui]
+    name: NativeShell desktop (${{ matrix.os }})
+    needs: resolve
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            target: linux
+          - os: windows-latest
+            target: windows
+          - os: macos-latest
+            target: macos
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: rust-dependency-lock
-      - uses: actions/download-artifact@v4
-        with:
-          name: account-center-web
-          path: rust/ui/dist
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           key: desktop-${{ matrix.os }}
-      - name: Linux webview prerequisites
+      - name: Linux NativeShell prerequisites
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
-      - name: Build desktop executable
-        run: cargo build --locked --release -p cpa-desktop
+          sudo apt-get install -y libgtk-4-dev clang
+      - name: Install NativeShell on macOS and Linux
+        if: runner.os != 'Windows'
+        env:
+          NSH_VERSION: v0.9.0
+        shell: bash
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install NativeShell on Windows
+        if: runner.os == 'Windows'
+        env:
+          NSH_VERSION: v0.9.0
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\nsh\bin" >> $env:GITHUB_PATH
+      - name: Package NativeShell desktop app
+        working-directory: rust/ui
+        run: nsh package --target ${{ matrix.target }} --out desktop-dist
       - uses: actions/upload-artifact@v4
         with:
           name: cpa-desktop-${{ matrix.os }}
           path: |
-            target/release/cpa-desktop
-            target/release/cpa-desktop.exe
+            rust/ui/desktop-dist/**
             rust/config.example.toml
             rust/README.md
           if-no-files-found: error
@@ -147,6 +164,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - name: Install NativeShell 0.9.0
         env:
           NSH_VERSION: v0.9.0
