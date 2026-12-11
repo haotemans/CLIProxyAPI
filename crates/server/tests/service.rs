@@ -16,36 +16,68 @@ const PROXY: &str = "proxy-test-secret";
 #[tokio::test]
 async fn built_frontend_is_embedded_without_exposing_sources_or_api_fallbacks() {
     let app = router(state().await);
-    for (path, content_type) in [
-        ("/", "text/html"),
-        ("/app.js", "text/javascript"),
-        ("/app.css", "text/css"),
+    let response = app
+        .clone()
+        .oneshot(request("GET", "/", None, Value::Null))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(response.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .starts_with("text/html"));
+    assert_eq!(response.headers()["cache-control"], "no-cache");
+    assert!(response.headers()["content-security-policy"]
+        .to_str()
+        .unwrap()
+        .contains("script-src 'self'"));
+    let bytes = to_bytes(response.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap();
+    assert!(!bytes.is_empty());
+    let html = std::str::from_utf8(&bytes).unwrap();
+    assert!(html.contains("manifest.webmanifest"));
+    assert!(html.contains("id=\"nsh-fetch\""));
+
+    let fetches = html
+        .lines()
+        .find(|line| line.starts_with("<script type=\"application/json\" id=\"nsh-fetch\">"))
+        .and_then(|line| line.split_once('>').map(|(_, content)| content))
+        .and_then(|content| content.split_once("</script>").map(|(json, _)| json))
+        .expect("NativeShell page lists its startup assets");
+    let assets: Vec<String> = serde_json::from_str(fetches).unwrap();
+    let app_js = assets
+        .iter()
+        .find(|asset| asset.contains("app.") && asset.ends_with(".js"))
+        .expect("NativeShell app JavaScript asset");
+    let runtime_wasm = assets
+        .iter()
+        .find(|asset| asset.ends_with(".wasm"))
+        .expect("NativeShell WebAssembly runtime asset");
+    for (asset, content_type) in [
+        (app_js.as_str(), "text/javascript"),
+        (runtime_wasm.as_str(), "application/wasm"),
+        ("manifest.webmanifest", "application/json"),
     ] {
+        let path = format!(
+            "/{}",
+            asset.trim_start_matches("./").trim_start_matches('/')
+        );
         let response = app
             .clone()
-            .oneshot(request("GET", path, None, Value::Null))
+            .oneshot(request("GET", &path, None, Value::Null))
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
         assert!(response.headers()["content-type"]
             .to_str()
             .unwrap()
             .starts_with(content_type));
         assert_eq!(response.headers()["cache-control"], "no-cache");
-        assert!(response.headers()["content-security-policy"]
-            .to_str()
-            .unwrap()
-            .contains("script-src 'self'"));
-        let bytes = to_bytes(response.into_body(), 4 * 1024 * 1024)
+        let bytes = to_bytes(response.into_body(), 8 * 1024 * 1024)
             .await
             .unwrap();
-        assert!(!bytes.is_empty());
-        if path == "/" {
-            let html = std::str::from_utf8(&bytes).unwrap();
-            assert!(html.contains("/app.js"));
-            assert!(html.contains("/app.css"));
-            assert!(html.contains("id=\"root\""));
-        }
+        assert!(!bytes.is_empty(), "{path}");
     }
     for path in [
         "/src/main.tsx",
