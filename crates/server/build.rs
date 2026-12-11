@@ -1,7 +1,8 @@
 use std::{env, fs, path::Path};
 
 fn main() {
-    let manifest = Path::new(&env::var("CARGO_MANIFEST_DIR").expect("manifest directory"));
+    let manifest_dir = env::var("CARGO_MANIFEST_DIR").expect("manifest directory");
+    let manifest = Path::new(&manifest_dir);
     let dist = manifest.join("../../rust/ui/dist");
     let mut files = Vec::new();
     collect(&dist, &dist, &mut files);
