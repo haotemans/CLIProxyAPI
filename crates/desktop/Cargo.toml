@@ -12,6 +12,7 @@ path = "src/lib.rs"
 nsh-core = "0.9"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+axum.workspace = true
 cpa-core = { path = "../core" }
 cpa-server = { path = "../server", default-features = false }
 anyhow.workspace = true

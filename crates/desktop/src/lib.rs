@@ -14,7 +14,9 @@ impl DesktopServer {
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-            blocking(start_local_server).await
+            blocking(start_local_server)
+                .await
+                .map_err(|error| format!("run local service startup task: {error}"))?
         }
     }
 }
@@ -27,7 +29,6 @@ fn native(registry: &mut Registry) {
 #[cfg(not(target_arch = "wasm32"))]
 fn start_local_server() -> Result<String, String> {
     use std::{
-        net::SocketAddr,
         path::Path,
         sync::{mpsc, OnceLock},
         thread,
