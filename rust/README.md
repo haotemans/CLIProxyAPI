@@ -51,10 +51,11 @@ proxy page reports actual backend capabilities and never executes sample
 requests.
 
 CI installs the pinned NativeShell CLI, checks the app, and packages its Web
-target into `rust/ui/dist`. The `account-center-web` artifact is downloaded by
-every backend and desktop build. Axum embeds the full package, including its
-hashed JavaScript, WebAssembly runtime, manifest, and assets, and serves the
-correct MIME type for each file. The current desktop executable keeps its Tauri
+target under its display-name directory in `rust/ui/dist`. CI uploads that
+directory as the `account-center-web` artifact root, then downloads its files
+into `rust/ui/dist` for every backend and desktop build. Axum embeds the full
+package, including its hashed JavaScript, WebAssembly runtime, manifest, and
+assets, and serves the correct MIME type for each file. The current desktop executable keeps its Tauri
 host and in-process Rust service while displaying this same NativeShell Web
 package. These binaries need no Node.js at runtime. Download the build artifact
 for a standalone Web preview; do not compile Rust against the unbuilt source tree.
