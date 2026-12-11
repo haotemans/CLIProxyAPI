@@ -51,7 +51,8 @@ fn start_local_server() -> Result<String, String> {
                     {
                         Ok(runtime) => runtime,
                         Err(error) => {
-                            let _ = ready.send(Err(format!("create Rust service runtime: {error}")));
+                            let _ =
+                                ready.send(Err(format!("create Rust service runtime: {error}")));
                             return;
                         }
                     };
@@ -82,10 +83,9 @@ fn start_local_server() -> Result<String, String> {
                     };
 
                     if ready.send(Ok(format!("http://{address}"))).is_ok() {
-                        if let Err(error) = runtime.block_on(axum::serve(
-                            listener,
-                            cpa_server::router(state),
-                        )) {
+                        if let Err(error) =
+                            runtime.block_on(axum::serve(listener, cpa_server::router(state)))
+                        {
                             eprintln!("CPA desktop service stopped: {error}");
                         }
                     }
