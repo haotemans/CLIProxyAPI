@@ -84,9 +84,9 @@ fn start_local_server() -> Result<String, String> {
                     };
 
                     if ready.send(Ok(format!("http://{address}"))).is_ok() {
-                        if let Err(error) =
-                            runtime.block_on(axum::serve(listener, cpa_server::router(state)))
-                        {
+                        if let Err(error) = runtime.block_on(async {
+                            axum::serve(listener, cpa_server::router(state)).await
+                        }) {
                             eprintln!("CPA desktop service stopped: {error}");
                         }
                     }
