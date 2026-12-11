@@ -52,11 +52,11 @@ requests.
 
 CI installs the pinned NativeShell CLI, checks the app, and packages its Web
 target under its display-name directory in `rust/ui/dist`. CI uploads that
-directory as the `account-center-web` artifact root, then downloads its files
-into `rust/ui/dist` for every backend and desktop build. Axum embeds the full
-package, including its hashed JavaScript, WebAssembly runtime, manifest, and
-assets, and serves the correct MIME type for each file. NativeShell uses separate
-Web and desktop entry points around the shared `App.tsx` screens. It packages the
+directory as the `account-center-web` artifact. Backend jobs download its files
+into `rust/ui/dist` before compiling Axum, which embeds the full package,
+including its hashed JavaScript, WebAssembly runtime, manifest, and assets, and
+serves the correct MIME type for each file. NativeShell uses separate Web and
+desktop entry points around the shared `App.tsx` screens. It packages the
 desktop entry for macOS, Windows, and Linux, linking the Rust module and starting
 Axum inside the desktop process. The service chooses an available loopback port,
 which the UI receives from the native module. Download the Web or desktop
