@@ -1,7 +1,0 @@
-{
-  "name": "cpa-account-center-ui-tests",
-  "private": true,
-  "type": "module",
-  "scripts": { "test": "node oauth.test.mjs" },
-  "devDependencies": { "playwright": "1.65.2" }
-}

@@ -3,7 +3,7 @@
 ## Scope
 
 - Migrate the entire backend from Go to Rust. The final application must not depend on a Go binary, sidecar, or toolchain.
-- Support both Web and Tauri 2 desktop applications with a shared Rust domain layer and management UI.
+- Support both Web and desktop applications with a shared Rust domain layer and NativeShell management UI.
 - The product centers on account management, credential lifecycle, provider quotas, and persistent request/token/cost statistics. CC Switch and Cockpit Tools are behavioral references, not source-code dependencies.
 - Preserve proxy functionality, including OAuth, provider execution, cross-protocol translation, streaming, WebSocket, routing, payload configuration, and usage accounting.
 - Keep working Go code as a compatibility reference until Rust replacements have regression tests. A runnable Rust foundation is not full migration.
@@ -12,8 +12,8 @@
 
 - `crates/core/`: configuration, accounts, encrypted credentials, SQLite accounting, payload rules, and shared domain logic; no Tauri dependency.
 - `crates/server/`: Axum APIs, authentication, native protocol transports, and standalone server; never launches Go.
-- `crates/desktop/`: Tauri host using the same core/service and UI, plus future native CLI switching and instance management.
-- `rust/ui/`: shared Web/desktop React + TypeScript + Vite UI. Keep state and rendering in React components, with a typed API layer. Build its ignored `dist/` in CI before compiling either Rust binary; Axum embeds these artifacts and Tauri uses the same service.
+- `crates/desktop/`: Tauri host using the same core/service and NativeShell Web package, plus future native CLI switching and instance management.
+- `rust/ui/`: shared NativeShell TSX app. Use NSH signals and native elements, not React or DOM APIs. Build its ignored `dist/` with the pinned `nsh` CLI in CI before compiling Rust binaries; Axum embeds the complete static package and the desktop host uses the same service.
 - `rust/README.md`: honest compatibility matrix, configuration, and operational instructions.
 - Provider adapters must declare supported credential kinds and protocols. Imported OAuth tokens are not generic API keys.
 - Preserve the canonical reasoning representation followed by per-provider translation.

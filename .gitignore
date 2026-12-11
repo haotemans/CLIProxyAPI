@@ -1,8 +1,6 @@
 # Binaries
 /target/
-rust/ui-tests/node_modules/
-rust/ui-tests/screenshots/
-rust/ui/node_modules/
+rust/ui/.nsh/
 rust/ui/dist/
 /.tools/
 /rust/config.toml

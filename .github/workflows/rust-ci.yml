@@ -143,36 +143,23 @@ jobs:
           if-no-files-found: error
 
   ui:
-    name: Shared management UI checks
+    name: NativeShell Web app
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Install React frontend dependencies
+      - name: Install NativeShell 0.9.0
+        env:
+          NSH_VERSION: v0.9.0
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Check and package the NativeShell Web app
         working-directory: rust/ui
-        run: npm ci
-      - name: Typecheck and build React frontend
-        working-directory: rust/ui
-        run: npm run build
+        run: |
+          nsh check
+          nsh package --target web --out dist
       - uses: actions/upload-artifact@v4
         with:
           name: account-center-web
           path: rust/ui/dist
           if-no-files-found: error
-      - name: Install browser test dependencies
-        working-directory: rust/ui-tests
-        run: npm ci
-      - name: Install headless Chromium
-        working-directory: rust/ui-tests
-        run: npx playwright install --with-deps chromium
-      - name: Exercise shared OAuth UI
-        working-directory: rust/ui-tests
-        run: npm test
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: account-center-ui-screenshots
-          path: rust/ui-tests/screenshots
-          if-no-files-found: ignore

@@ -8,10 +8,10 @@ use std::sync::{atomic::AtomicUsize, Arc};
 
 use anyhow::{ensure, Result};
 use axum::{
-    extract::{DefaultBodyLimit, Path, Query, Request, State},
+    extract::{DefaultBodyLimit, OriginalUri, Path, Query, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
@@ -27,6 +27,10 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
+
+mod static_assets {
+    include!(concat!(env!("OUT_DIR"), "/static_assets.rs"));
+}
 
 pub use error::ApiError;
 
@@ -156,37 +160,21 @@ pub fn router(state: AppState) -> Router {
             "/healthz",
             get(|| async { Json(json!({"status":"ok","backend":"rust"})) }),
         )
-        .route(
-            "/",
-            get(|| async { Html(include_str!("../../../rust/ui/dist/index.html")) }),
-        )
-        .route(
-            "/app.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    include_str!("../../../rust/ui/dist/app.js"),
-                )
-            }),
-        )
-        .route(
-            "/app.css",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-                    include_str!("../../../rust/ui/dist/app.css"),
-                )
-            }),
-        )
         .nest("/api/v1", management)
         .merge(api)
+        .fallback(get(static_asset))
         .layer(DefaultBodyLimit::max(8 * 1024 * 1024))
         .layer(middleware::from_fn(response_headers))
         .with_state(state)
 }
 
 async fn response_headers(request: Request, next: Next) -> Response {
-    let static_asset = matches!(request.uri().path(), "/" | "/app.js" | "/app.css");
+    let path = request.uri().path();
+    let static_asset = path == "/"
+        || (!path.starts_with("/api/")
+            && !path.starts_with("/v1/")
+            && !path.starts_with("/v1beta/")
+            && path != "/healthz");
     let mut response = next.run(request).await;
     if static_asset {
         response
@@ -197,10 +185,24 @@ async fn response_headers(request: Request, next: Next) -> Response {
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
         ("x-frame-options", "DENY"),
-        ("content-security-policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+        ("content-security-policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
     ] {
         response.headers_mut().insert(name, HeaderValue::from_static(value));
     }
+    response
+}
+
+async fn static_asset(uri: OriginalUri) -> Response {
+    let path = uri.path().strip_prefix('/').unwrap_or(uri.path());
+    let path = if path.is_empty() { "index.html" } else { path };
+    let Some((bytes, content_type)) = static_assets::get(path) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut response = Response::new(axum::body::Body::from(bytes));
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(content_type),
+    );
     response
 }
 

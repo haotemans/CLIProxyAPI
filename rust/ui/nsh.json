@@ -1,0 +1,19 @@
+{
+  "name": "CPA Account Center",
+  "id": "io.cliproxy.account-center",
+  "version": "0.1.0",
+  "build": 1,
+  "window": {
+    "title": "CPA Account Center"
+  },
+  "capabilities": {
+    "network": {
+      "hosts": ["*"]
+    },
+    "openUrl": {
+      "schemes": ["https"]
+    },
+    "clipboard": true,
+    "picker": true
+  }
+}
