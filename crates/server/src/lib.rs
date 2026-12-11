@@ -199,10 +199,9 @@ async fn static_asset(uri: OriginalUri) -> Response {
         return StatusCode::NOT_FOUND.into_response();
     };
     let mut response = Response::new(axum::body::Body::from(bytes));
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static(content_type),
-    );
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     response
 }
 
