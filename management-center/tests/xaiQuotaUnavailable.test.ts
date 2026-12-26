@@ -1,10 +1,11 @@
 /**
- * xAI quota body: unknown usage must not masquerade as a zero.
+ * xAI quota body: protojson zero-default vs genuinely unavailable usage.
  *
- * When the weekly endpoint omits creditUsagePercent the summary keeps
- * usagePercent null; the body should say the usage is unavailable and hide
- * the meter rather than render a fabricated "Used 0%". The legacy
- * zero-limit/zero-used monthly row is hidden only while weekly data exists.
+ * In protojson an omitted scalar numeric field is its default (0). So when the
+ * weekly period is present and creditUsagePercent is omitted, it is treated as
+ * 0% used (meter shown full). Malformed non-null strings still yield null and
+ * show 'usage unavailable'. The zero-limit/zero-used monthly row is hidden only
+ * while weekly data exists.
  */
 
 import { beforeAll, describe, expect, test } from 'bun:test';
@@ -68,16 +69,15 @@ beforeAll(async () => {
 });
 
 describe('XaiQuotaBody unavailable weekly usage', () => {
-  test('reports unavailable instead of a fabricated zero when usagePercent is missing', () => {
+  test('treats omitted creditUsagePercent in a weekly period as protojson default zero', () => {
     const quota = quotaFor(weeklyConfig(), monthlyConfig());
-    expect(quota.billing?.usagePercent).toBeNull();
+    expect(quota.billing?.usagePercent).toBe(0);
 
     const markup = render(quota);
 
-    expect(markup).toContain('Usage unavailable from xAI');
+    expect(markup).not.toContain('Usage unavailable from xAI');
+    expect(markup).toContain('Used 0%');
     expect(markup).toContain(formatQuotaResetTime(WEEKLY_PERIOD_END));
-    expect(markup).not.toContain('Used --');
-    expect(markup).not.toContain('Used 0%');
     // Zero-budget zero-used monthly row is hidden while weekly data exists.
     expect(markup).not.toContain('Monthly credits');
     expect(markup).not.toContain('$0.00 / $0.00');
@@ -114,12 +114,13 @@ describe('XaiQuotaBody unavailable weekly usage', () => {
     );
 
     expect(quota.billing?.periodType).toBe('weekly');
-    expect(quota.billing?.usagePercent).toBeNull();
+    expect(quota.billing?.usagePercent).toBe(0);
     expect(quota.billing?.usedPercent).toBe((used / 15000) * 100);
 
     const markup = render(quota);
     expect(markup).toContain('Monthly credits');
-    expect(markup).toContain('Usage unavailable from xAI');
+    expect(markup).not.toContain('Usage unavailable from xAI');
+    expect(markup).toContain('Used 0%');
     expect(markup).toContain(formatQuotaResetTime(WEEKLY_PERIOD_END));
   });
 

@@ -446,9 +446,14 @@ export function buildXaiBillingSummary(
   const summary = emptyXaiBillingSummary();
   const currentPeriod = config.currentPeriod ?? config.current_period ?? null;
   const periodType = resolveXaiPeriodType(currentPeriod);
-  const creditUsagePercent = normalizeNumberValue(
-    config.creditUsagePercent ?? config.credit_usage_percent
-  );
+  const rawCreditUsagePercent = config.creditUsagePercent ?? config.credit_usage_percent;
+  // protojson omits zero-valued scalar fields: an omitted percentage inside a valid weekly
+  // period means 0% used (not unknown). Non-empty malformed strings still yield null.
+  const creditUsagePercent =
+    (rawCreditUsagePercent === undefined || rawCreditUsagePercent === null) &&
+    periodType === 'weekly'
+      ? 0
+      : normalizeNumberValue(rawCreditUsagePercent);
   const periodStart =
     normalizeStringValue(currentPeriod?.start) ??
     normalizeStringValue(config.billingPeriodStart ?? config.billing_period_start) ??
