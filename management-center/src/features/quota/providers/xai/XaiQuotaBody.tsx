@@ -132,11 +132,9 @@ export function XaiQuotaBody({ quota, classes }: QuotaBodyProps<XaiQuotaState>) 
   const hasWeeklyData =
     billing.periodType === 'weekly' &&
     (weeklyUsed !== null || Boolean(billing.periodEnd) || billing.productUsage.length > 0);
-  const hasMonthlyData =
-    (billing.monthlyLimitCents !== null ||
-      billing.usedCents !== null ||
-      Boolean(billing.billingPeriodEnd)) &&
-    !(hasWeeklyData && billing.monthlyLimitCents === 0 && billing.usedCents === 0);
+  // Only show a monthly credits row when an actual monthly allowance exists;
+  // a $0 limit row renders meaningless '--' and '$0.00 / $0.00'.
+  const hasMonthlyData = billing.monthlyLimitCents !== null && billing.monthlyLimitCents > 0;
 
   return (
     <>
@@ -171,7 +169,16 @@ export function XaiQuotaBody({ quota, classes }: QuotaBodyProps<XaiQuotaState>) 
           )}
         </div>
       )}
-      {billing.productUsage.map((item, index) => {
+      {billing.productUsage
+        .filter(
+          (item) =>
+            !(
+              billing.productUsage.length === 1 &&
+              weeklyUsed !== null &&
+              item.usagePercent === weeklyUsed
+            )
+        )
+        .map((item, index) => {
         const used =
           item.usagePercent === null ? null : Math.max(0, Math.min(100, item.usagePercent));
         const remainingPercent = used === null ? null : Math.max(0, Math.min(100, 100 - used));

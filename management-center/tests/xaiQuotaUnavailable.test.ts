@@ -146,15 +146,17 @@ describe('XaiQuotaBody unavailable weekly usage', () => {
     expect(render(quota)).toContain('Monthly credits');
   });
 
-  test('shows the monthly row when the limit is zero but usage is nonzero', () => {
+  test('hides the monthly row when monthly limit is zero even if usage is nonzero', () => {
     const markup = render(quotaFor(weeklyConfig(), monthlyConfig({ used: { val: 100 } })));
 
-    expect(markup).toContain('Monthly credits');
+    expect(markup).not.toContain('Monthly credits');
+    expect(markup).not.toContain('$0.00 / $0.00');
   });
 
-  test('keeps the monthly-only zero row when no weekly data exists', () => {
+  test('hides the zero-limit monthly row even when no weekly data exists', () => {
     const markup = render(quotaFor(null, monthlyConfig()));
 
-    expect(markup).toContain('Monthly credits');
+    expect(markup).not.toContain('Monthly credits');
+    expect(markup).not.toContain('$0.00 / $0.00');
   });
 });
