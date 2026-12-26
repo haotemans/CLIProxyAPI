@@ -31,6 +31,10 @@ import {
 import { deriveAuthFileIdentity } from '@/features/authFiles/identity';
 import { resolveAuthFileQuotaType } from '@/features/authFiles/logic';
 import type { AuthFileStatusBarData } from '@/features/authFiles/hooks/useAuthFilesStatusBarCache';
+import {
+  formatTokenCompact,
+  type AuthFileTokenUsage,
+} from '@/features/authFiles/hooks/useAuthFileTokenUsage';
 import { AuthFileQuotaSection } from '@/features/authFiles/components/AuthFileQuotaSection';
 import { AuthFileProbeSection } from '@/features/authFiles/modelProbe/AuthFileProbeSection';
 import { AuthFileCooldownSection } from './AuthFileCooldownSection';
@@ -47,6 +51,7 @@ export type AuthFileCardProps = {
   manualRefreshing: Record<string, boolean>;
   quotaFilterType: AuthFileQuotaFilter;
   statusBarCache: Map<string, AuthFileStatusBarData>;
+  tokenUsageMap?: Map<string, AuthFileTokenUsage>;
   /** 首屏一次性级联入场的延迟；null/undefined 表示不做入场动画。 */
   entranceDelayMs?: number | null;
   modelProbeRow?: import('@/features/authFiles/modelProbe/logic').ProbeRowByFile[string];
@@ -82,6 +87,7 @@ export function AuthFileCard(props: AuthFileCardProps) {
     manualRefreshing,
     quotaFilterType,
     statusBarCache,
+    tokenUsageMap,
     entranceDelayMs,
     modelProbeRow,
     modelProbeNextRunAt,
@@ -109,6 +115,14 @@ export function AuthFileCard(props: AuthFileCardProps) {
   const showQuotaLayout = Boolean(quotaType) && !isRuntimeOnly && !compact;
 
   const successCount = file.successCount ?? 0;
+  const tokenUsage = tokenUsageMap?.get(file.name);
+  const tokenTooltip = tokenUsage
+    ? [
+        `${t('auth_files.card_token_total')}: ${tokenUsage.totalTokens.toLocaleString()} Token`,
+        `${t('auth_files.card_token_input')}: ${tokenUsage.inputTokens.toLocaleString()} · ${t('auth_files.card_token_output')}: ${tokenUsage.outputTokens.toLocaleString()}`,
+        `${t('auth_files.card_token_cached')}: ${tokenUsage.cachedTokens.toLocaleString()} · ${t('auth_files.card_token_requests')}: ${tokenUsage.requests.toLocaleString()}`,
+      ].join('\n')
+    : t('auth_files.card_token_loading');
   const failureCount = file.failureCount ?? 0;
   const authIndexKey = typeof file.authIndex === 'string' ? file.authIndex : null;
   const statusData =
@@ -233,6 +247,17 @@ export function AuthFileCard(props: AuthFileCardProps) {
           </span>
         </div>
         <ProviderStatusBar statusData={statusData} styles={styles} />
+        <div className={styles.tokenUsageLine} title={tokenTooltip}>
+          <span className={styles.tokenUsageLabel}>{t('auth_files.card_token_usage')}</span>
+          <span className={styles.tokenUsageValue}>
+            {tokenUsage ? formatTokenCompact(tokenUsage.totalTokens) : '--'}
+          </span>
+          {tokenUsage && tokenUsage.totalTokens > 0 && (
+            <span className={styles.tokenUsageIO}>
+              ↑{formatTokenCompact(tokenUsage.inputTokens)} ↓{formatTokenCompact(tokenUsage.outputTokens)}
+            </span>
+          )}
+        </div>
       </div>
 
       <div className={styles.metaRow}>

@@ -44,6 +44,7 @@ import {
   sortAuthFiles,
 } from '@/features/authFiles/logic';
 import { useAuthFilesData } from '@/features/authFiles/hooks/useAuthFilesData';
+import { useAuthFileTokenUsage } from '@/features/authFiles/hooks/useAuthFileTokenUsage';
 import { useAuthFilesModels } from '@/features/authFiles/hooks/useAuthFilesModels';
 import { useAuthFilesOauth } from '@/features/authFiles/hooks/useAuthFilesOauth';
 import { useAuthFilesPrefixProxyEditor } from '@/features/authFiles/hooks/useAuthFilesPrefixProxyEditor';
@@ -156,6 +157,7 @@ export function AuthFilesPage() {
   } = useAuthFilesData({ onFilesMutated: invalidateDerivedCaches });
 
   const statusBarCache = useAuthFilesStatusBarCache(files);
+  const tokenUsageMap = useAuthFileTokenUsage();
 
   const {
     excluded,
@@ -736,6 +738,7 @@ export function AuthFilesPage() {
                 manualRefreshing={manualRefreshing}
                 quotaFilterType={activeQuotaFilter}
                 statusBarCache={statusBarCache}
+                tokenUsageMap={tokenUsageMap}
                 entranceDelayMs={cardEntranceDelay(index)}
                 modelProbeRow={modelProbeRows[file.name]}
                 modelProbeNextRunAt={modelProbeNextRunAt}
