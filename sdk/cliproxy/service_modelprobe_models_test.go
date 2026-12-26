@@ -39,6 +39,7 @@ func TestModelProbePrunedModelsDropFromAdvertisedSet(t *testing.T) {
 	// Baseline: full claude catalog registers through the production auth
 	// update path so the manager holds the current registration epoch.
 	s.applyCoreAuthAddOrUpdate(ctx, live)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(live.ID) })
 	before := GlobalModelRegistry().GetModelsForClient(authID)
 	if len(before) == 0 {
 		t.Fatal("claude catalog not registered")
@@ -59,6 +60,7 @@ func TestModelProbePrunedModelsDropFromAdvertisedSet(t *testing.T) {
 	// Re-register through the manager-aware path; a bare registerModelsForAuth
 	// call carries a stale registration epoch and is fenced out by design.
 	s.applyCoreAuthAddOrUpdate(ctx, updated)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(updated.ID) })
 	after := GlobalModelRegistry().GetModelsForClient(authID)
 	if containsID(after, "claude-sonnet-4-6") {
 		t.Fatalf("pruned model still advertised: %+v", after)
@@ -94,6 +96,7 @@ func TestModelProbeNoSectionPassthrough(t *testing.T) {
 	authID := "no-probe-claude.json"
 	live := claudeProbeTestAuth(authID, map[string]any{"type": "claude"})
 	s.applyCoreAuthAddOrUpdate(ctx, live)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(live.ID) })
 	got := GlobalModelRegistry().GetModelsForClient(authID)
 	if len(got) == 0 {
 		t.Fatal("no catalog registered on unprobed credential")

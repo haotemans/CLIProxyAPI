@@ -49,6 +49,7 @@ func TestClineModelsPreferDetectedCatalog(t *testing.T) {
 	}
 	auth := clineAuthWithDetectedModels("cline-detect-test.json", detected)
 	s.applyCoreAuthAddOrUpdate(ctx, auth)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(auth.ID) })
 	if got := waitForModelCount(t, auth.ID, 3*time.Second); got != 2 {
 		t.Fatalf("advertised %d models, want exactly the 2 detected", got)
 	}
@@ -92,18 +93,19 @@ func TestClineModelsStaticFallbackUntilDetected(t *testing.T) {
 	s := &Service{cfg: &config.Config{}, coreManager: coreauth.NewManager(nil, nil, nil)}
 	auth := clineFileSynthAuthForTest("cline-fallback-test.json")
 	s.applyCoreAuthAddOrUpdate(ctx, auth)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(auth.ID) })
 	if got := waitForModelCount(t, auth.ID, 3*time.Second); got != 15 {
 		t.Fatalf("advertised %d models before detection, want 15 static", got)
 	}
 }
 
 // TestClineLazyModelDetectionOnce covers the first-import lazy path:
-// - an imported cline auth WITHOUT stored models triggers exactly one curated
-//   feed fetch (the full catalog is not consulted when the feed works);
-// - the curated catalog is persisted into the auth file metadata (with the
-//   probe-friendly tier markers);
-// - re-registering from the persisted shape advertises only detected models;
-// - a follow-up update does not refetch (metadata key marks detection done).
+//   - an imported cline auth WITHOUT stored models triggers exactly one curated
+//     feed fetch (the full catalog is not consulted when the feed works);
+//   - the curated catalog is persisted into the auth file metadata (with the
+//     probe-friendly tier markers);
+//   - re-registering from the persisted shape advertises only detected models;
+//   - a follow-up update does not refetch (metadata key marks detection done).
 func TestClineLazyModelDetectionOnce(t *testing.T) {
 	var feedCount, fullCount atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -148,6 +150,7 @@ func TestClineLazyModelDetectionOnce(t *testing.T) {
 	auth.Metadata["base_url"] = upstream.URL + "/api/v1"
 
 	s.applyCoreAuthAddOrUpdate(ctx, auth)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(auth.ID) })
 	if got := waitForModelCount(t, authID, 3*time.Second); got != 15 {
 		t.Fatalf("before lazy detection advertised %d, want 15 static", got)
 	}

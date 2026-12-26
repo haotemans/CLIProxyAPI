@@ -115,6 +115,7 @@ func TestMirasimRosterRegisteredPerCredential(t *testing.T) {
 	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(auth.ID) })
 
 	s.applyCoreAuthAddOrUpdate(context.Background(), auth)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(auth.ID) })
 	if got := waitForModelCount(t, auth.ID, 3*time.Second); got != 3 {
 		t.Fatalf("advertised %d models, want the 3 servable roster ids", got)
 	}
@@ -170,6 +171,7 @@ func TestMirasimRosterFallbackChain(t *testing.T) {
 	})
 	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(authPersisted.ID) })
 	s.applyCoreAuthAddOrUpdate(context.Background(), authPersisted)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(authPersisted.ID) })
 	if got := waitForModelCount(t, authPersisted.ID, 3*time.Second); got != 2 {
 		t.Fatalf("last-good advertise = %d, want 2", got)
 	}
@@ -182,6 +184,7 @@ func TestMirasimRosterFallbackChain(t *testing.T) {
 	authPlain := mirasimOAuthAuthForTest(t, "mirasim-roster-c.json", wire.server.URL, nil)
 	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(authPlain.ID) })
 	s.applyCoreAuthAddOrUpdate(context.Background(), authPlain)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(authPlain.ID) })
 	if got := waitForModelCount(t, authPlain.ID, 3*time.Second); got < 10 {
 		t.Fatalf("static fallback = %d, want the full claude catalog", got)
 	}
@@ -189,6 +192,7 @@ func TestMirasimRosterFallbackChain(t *testing.T) {
 	// Relay recovers mid-flight: the roster fetch wins over last-good entries.
 	wire.failCode.Store(0)
 	s.applyCoreAuthAddOrUpdate(context.Background(), authPlain)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(authPlain.ID) })
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		ids = zenRegistryIDs(t, authPlain.ID)

@@ -4,13 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tidwall/gjson"
+	"github.com/MoeForge/moego/ojson"
 )
 
 // referenceIsClaudeTitleHelperRequest is isClaudeTitleHelperRequest without
 // the jsonMayContainASCII pre-filter (the v8.0.11 implementation).
 func referenceIsClaudeTitleHelperRequest(body []byte) bool {
-	props := gjson.GetBytes(body, "output_config.format.schema.properties")
+	props := ojson.GetBytes(body, "output_config.format.schema.properties")
 	if props.Exists() {
 		if props.Get("title").Exists() && len(props.Map()) == 1 {
 			return isClaudeTitleHelperInstruction(body)
@@ -22,7 +22,7 @@ func referenceIsClaudeTitleHelperRequest(body []byte) bool {
 			strings.Contains(t, "Return a short title") ||
 			strings.Contains(t, "Write the title in the predominant language")
 	}
-	system := gjson.GetBytes(body, "system")
+	system := ojson.GetBytes(body, "system")
 	if system.IsArray() {
 		for _, part := range system.Array() {
 			if matchesSystemTitleInstruction(part.Get("text").String()) {
@@ -32,7 +32,7 @@ func referenceIsClaudeTitleHelperRequest(body []byte) bool {
 	} else if matchesSystemTitleInstruction(system.String()) {
 		return true
 	}
-	messages := gjson.GetBytes(body, "messages")
+	messages := ojson.GetBytes(body, "messages")
 	if messages.IsArray() {
 		for _, msg := range messages.Array() {
 			if msg.Get("role").String() == "system" {
@@ -55,11 +55,14 @@ func referenceIsClaudeTitleHelperRequest(body []byte) bool {
 // referenceClaudePayloadHas1hTTL is ClaudePayloadHas1hTTL without the
 // jsonMayContainASCII pre-filter (the v8.0.11 implementation).
 func referenceClaudePayloadHas1hTTL(payload []byte) bool {
-	if len(payload) == 0 || !gjson.ValidBytes(payload) {
+	if len(payload) == 0 || !ojson.ValidBytes(payload) {
 		return false
 	}
+	if topCC := ojson.GetBytes(payload, "cache_control"); topCC.IsObject() && topCC.Get("ttl").String() == "1h" {
+		return true
+	}
 	has1h := false
-	checkBlock := func(item gjson.Result) bool {
+	checkBlock := func(item ojson.Result) bool {
 		cc := item.Get("cache_control")
 		if cc.IsObject() && cc.Get("ttl").String() == "1h" {
 			has1h = true
@@ -68,8 +71,8 @@ func referenceClaudePayloadHas1hTTL(payload []byte) bool {
 		return true
 	}
 	for _, key := range []string{"tools", "system"} {
-		if arr := gjson.GetBytes(payload, key); arr.IsArray() {
-			arr.ForEach(func(_, item gjson.Result) bool {
+		if arr := ojson.GetBytes(payload, key); arr.IsArray() {
+			arr.ForEach(func(_, item ojson.Result) bool {
 				return checkBlock(item)
 			})
 			if has1h {
@@ -77,11 +80,11 @@ func referenceClaudePayloadHas1hTTL(payload []byte) bool {
 			}
 		}
 	}
-	if messages := gjson.GetBytes(payload, "messages"); messages.IsArray() {
-		messages.ForEach(func(_, msg gjson.Result) bool {
+	if messages := ojson.GetBytes(payload, "messages"); messages.IsArray() {
+		messages.ForEach(func(_, msg ojson.Result) bool {
 			content := msg.Get("content")
 			if content.IsArray() {
-				content.ForEach(func(_, item gjson.Result) bool {
+				content.ForEach(func(_, item ojson.Result) bool {
 					return checkBlock(item)
 				})
 			}
@@ -117,15 +120,46 @@ var prefilterSeeds = []string{
 	`{"system":[{"cache_control":{"ttl":"5m"}}],"note":"1h"}`,
 	`{"tools":[{"cache_control":{"ttl":"1h"}}]}`,
 	`{"messages":[{"content":[{"cache_control":{"ttl":1}}]}]}`,
+	`{"model":"claude-opus-5-6","output_config":{"effort":"high"},"messages":[{"role":"user","content":"hello"}]}`,
+	`{"model":"claude-opus-5-6","output_config":{"effort":"high"},"messages":[{"role":"user","content":"<session>snippet</session>"}]}`,
+	`{"messages":[{"role":"sys` + bs + `u0074em","content":"naming a coding session"}]}`,
+	`{"system":[{"cache_control":{"ttl":"1h"}}],"broken":`,
+	`{"model":"a","model":"b","system":[{"type":"text","text":"Return a short title"}],"system":"ignored"}`,
 }
 
 func checkPrefilterEquivalence(t *testing.T, body []byte) {
 	t.Helper()
-	if got, want := isClaudeTitleHelperRequest(body), referenceIsClaudeTitleHelperRequest(body); got != want {
-		t.Fatalf("isClaudeTitleHelperRequest(%q) = %v, reference %v", body, got, want)
+	wantTitle := referenceIsClaudeTitleHelperRequest(body)
+	if got := isClaudeTitleHelperRequest(body); got != wantTitle {
+		t.Fatalf("isClaudeTitleHelperRequest(%q) = %v, reference %v", body, got, wantTitle)
 	}
-	if got, want := ClaudePayloadHas1hTTL(body), referenceClaudePayloadHas1hTTL(body); got != want {
-		t.Fatalf("ClaudePayloadHas1hTTL(%q) = %v, reference %v", body, got, want)
+	want1h := referenceClaudePayloadHas1hTTL(body)
+	if got := ClaudePayloadHas1hTTL(body); got != want1h {
+		t.Fatalf("ClaudePayloadHas1hTTL(%q) = %v, reference %v", body, got, want1h)
+	}
+	summary := ParseClaudeRequestBodySummary(body)
+	if got := summary.Has1hTTL(); got != want1h {
+		t.Fatalf("summary.Has1hTTL(%q) = %v, reference %v", body, got, want1h)
+	}
+	// On malformed JSON, ojson.Result.ForEach and ojson.Get may disagree (e.g.
+	// leading commas like {,"system":...}); on valid JSON every classifier must
+	// match the standalone helpers identically, and malformed inputs must not panic.
+	if ojson.ValidBytes(body) {
+		if got := summary.IsTitleHelper(); got != wantTitle {
+			t.Fatalf("summary.IsTitleHelper(%q) = %v, reference %v", body, got, wantTitle)
+		}
+		if got, want := summary.IsQuotaProbe(), IsClaudeQuotaProbeRequest(body); got != want {
+			t.Fatalf("summary.IsQuotaProbe(%q) = %v, standalone %v", body, got, want)
+		}
+		if got, want := summary.IsProbeOrHelper(), IsClaudeProbeOrHelperRequest(body); got != want {
+			t.Fatalf("summary.IsProbeOrHelper(%q) = %v, standalone %v", body, got, want)
+		}
+		if got, want := summary.IsSubagentBody(), IsClaudeSubagentRequest(nil, body); got != want {
+			t.Fatalf("summary.IsSubagentBody(%q) = %v, standalone %v", body, got, want)
+		}
+	} else {
+		_ = summary.IsProbeOrHelper()
+		_ = summary.IsSubagentBody()
 	}
 }
 

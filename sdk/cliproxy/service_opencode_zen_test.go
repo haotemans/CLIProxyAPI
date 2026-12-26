@@ -90,6 +90,7 @@ func TestZenFreeSyncAdvertisesOnlyFreeModels(t *testing.T) {
 	})
 
 	s.applyCoreAuthAddOrUpdate(context.Background(), auth)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(auth.ID) })
 	if got := waitForModelCount(t, auth.ID, 3*time.Second); got != 2 {
 		t.Fatalf("advertised %d models, want exactly 2 free ids", got)
 	}
@@ -112,6 +113,7 @@ func TestZenFreeSyncAdvertisesOnlyFreeModels(t *testing.T) {
 	// refresh cycle, the kept id stays.
 	wire.feed.Store(zenFreeFeedShrunk)
 	s.applyCoreAuthAddOrUpdate(context.Background(), auth)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(auth.ID) })
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		ids = zenRegistryIDs(t, auth.ID)
@@ -147,6 +149,7 @@ func TestZenFreeSyncIntersectsConfigListedModels(t *testing.T) {
 	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(auth.ID) })
 
 	s.applyCoreAuthAddOrUpdate(context.Background(), auth)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(auth.ID) })
 	if got := waitForModelCount(t, auth.ID, 3*time.Second); got != 1 {
 		t.Fatalf("advertised %d models, want exactly 1 intersected id", got)
 	}

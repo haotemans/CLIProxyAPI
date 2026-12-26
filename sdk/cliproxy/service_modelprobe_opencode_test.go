@@ -79,6 +79,7 @@ func TestConfigAPIKeyProbeDrivesListFilterAndRegistration(t *testing.T) {
 	auth := synthesizeOpencodeConfigAuth(t, cfg)
 	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(auth.ID) })
 	s.applyCoreAuthAddOrUpdate(ctx, auth)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(auth.ID) })
 
 	before := GlobalModelRegistry().GetModelsForClient(auth.ID)
 	if len(before) == 0 {

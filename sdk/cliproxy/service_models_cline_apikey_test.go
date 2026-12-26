@@ -111,6 +111,7 @@ func TestRegisterModelsForAuth_ClineAPIKeyDiscoveryWins(t *testing.T) {
 
 	ctx := context.Background()
 	s.applyCoreAuthAddOrUpdate(ctx, auth)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(auth.ID) })
 	for i := 0; i < 200 && len(GlobalModelRegistry().GetModelsForClient(auth.ID)) == 0; i++ {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -133,6 +134,7 @@ func TestRegisterModelsForAuth_ClineAPIKeyStaticFallback(t *testing.T) {
 
 	ctx := context.Background()
 	s.applyCoreAuthAddOrUpdate(ctx, auth)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(auth.ID) })
 	for i := 0; i < 200 && len(GlobalModelRegistry().GetModelsForClient(auth.ID)) == 0; i++ {
 		time.Sleep(5 * time.Millisecond)
 	}

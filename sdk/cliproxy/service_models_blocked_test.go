@@ -48,6 +48,7 @@ func TestRegisterModels_ProviderBlockedHidesAndAutoRevives(t *testing.T) {
 		"cline-free/glm-5":             "provider_blocked",
 	})
 	s.applyCoreAuthAddOrUpdate(ctx, blocked)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(blocked.ID) })
 	for i := 0; i < 200 && len(GlobalModelRegistry().GetModelsForClient(authID)) > 0; i++ {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -66,6 +67,7 @@ func TestRegisterModels_ProviderBlockedHidesAndAutoRevives(t *testing.T) {
 		"cline-free/glm-5":             "provider_blocked",
 	})
 	s.applyCoreAuthAddOrUpdate(ctx, revived)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(revived.ID) })
 	for i := 0; i < 200 && len(GlobalModelRegistry().GetModelsForClient(authID)) == 0; i++ {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -87,6 +89,7 @@ func TestRegisterModels_MixedBlockedAndPrunedKeepsPruningOnly(t *testing.T) {
 		"cline-free/kimi-k3":           "usable",
 	})
 	s.applyCoreAuthAddOrUpdate(ctx, mixed)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(mixed.ID) })
 	for i := 0; i < 200 && len(GlobalModelRegistry().GetModelsForClient(authID)) == 0; i++ {
 		time.Sleep(5 * time.Millisecond)
 	}

@@ -50,6 +50,7 @@ func TestClineAuthFileModifyKeepsModelsRegistered(t *testing.T) {
 	// Initial startup registration: store-loaded record shape (no Storage).
 	live := clineFileSynthAuthForTest(authID)
 	s.applyCoreAuthAddOrUpdate(ctx, live)
+	t.Cleanup(func() { GlobalModelRegistry().UnregisterClient(live.ID) })
 	for i := 0; i < 200 && len(GlobalModelRegistry().GetModelsForClient(authID)) == 0; i++ {
 		time.Sleep(5 * time.Millisecond)
 	}
