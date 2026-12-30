@@ -78,6 +78,18 @@ function docHas(doc: YamlDocument, path: YamlPath): boolean {
   return doc.hasIn(path);
 }
 
+// Use the latest document layout. Move flat YAML nodes with their comments
+// and keep the nested value authoritative when both spellings exist.
+function prepareLogPath(doc: YamlDocument, key: string): YamlPath {
+  if (doc.get('config-version') !== 8 && !doc.has('observability')) return [key];
+  const path = ['observability', 'logs', key];
+  if (doc.has(key)) {
+    if (!doc.hasIn(path)) doc.setIn(path, doc.get(key, true));
+    doc.delete(key);
+  }
+  return path;
+}
+
 function ensureMapInDoc(doc: YamlDocument, path: YamlPath): void {
   const existing = doc.getIn(path, true);
   if (isMap(existing)) return;
@@ -1280,6 +1292,7 @@ export function useVisualConfig() {
 
       const parsedRaw: unknown = parseYaml(yamlContent) || {};
       const parsed = asRecord(parsedRaw) ?? {};
+      const logs = asRecord(asRecord(parsed.observability)?.logs);
       const tls = asRecord(parsed.tls);
       const remoteManagement = asRecord(parsed['remote-management']);
       const quotaExceeded = asRecord(parsed['quota-exceeded']);
@@ -1320,11 +1333,15 @@ export function useVisualConfig() {
         pluginStoreSources: parseStringList(plugins?.['store-sources']),
         pluginStoreAuth: parsePluginStoreAuthRules(plugins?.['store-auth']),
 
-        debug: Boolean(parsed.debug),
+        debug: Boolean(logs?.debug ?? parsed.debug),
         commercialMode: Boolean(parsed['commercial-mode']),
-        loggingToFile: Boolean(parsed['logging-to-file']),
-        logsMaxTotalSizeMb: String(parsed['logs-max-total-size-mb'] ?? ''),
-        errorLogsMaxFiles: String(parsed['error-logs-max-files'] ?? ''),
+        loggingToFile: Boolean(logs?.['logging-to-file'] ?? parsed['logging-to-file']),
+        logsMaxTotalSizeMb: String(
+          logs?.['logs-max-total-size-mb'] ?? parsed['logs-max-total-size-mb'] ?? ''
+        ),
+        errorLogsMaxFiles: String(
+          logs?.['error-logs-max-files'] ?? parsed['error-logs-max-files'] ?? ''
+        ),
         usageStatisticsEnabled: Boolean(parsed['usage-statistics-enabled']),
         redisUsageQueueRetentionSeconds: String(
           parsed['redis-usage-queue-retention-seconds'] ?? ''
@@ -1527,18 +1544,27 @@ export function useVisualConfig() {
           deleteIfMapEmpty(doc, ['plugins']);
         }
 
-        if (dirtyFields.has('debug')) setBooleanInDoc(doc, ['debug'], values.debug);
+        if (dirtyFields.has('debug'))
+          setBooleanInDoc(doc, prepareLogPath(doc, 'debug'), values.debug);
         if (dirtyFields.has('commercialMode')) {
           setBooleanInDoc(doc, ['commercial-mode'], values.commercialMode);
         }
         if (dirtyFields.has('loggingToFile')) {
-          setBooleanInDoc(doc, ['logging-to-file'], values.loggingToFile);
+          setBooleanInDoc(doc, prepareLogPath(doc, 'logging-to-file'), values.loggingToFile);
         }
         if (dirtyFields.has('logsMaxTotalSizeMb')) {
-          setIntFromStringInDoc(doc, ['logs-max-total-size-mb'], values.logsMaxTotalSizeMb);
+          setIntFromStringInDoc(
+            doc,
+            prepareLogPath(doc, 'logs-max-total-size-mb'),
+            values.logsMaxTotalSizeMb
+          );
         }
         if (dirtyFields.has('errorLogsMaxFiles')) {
-          setIntFromStringInDoc(doc, ['error-logs-max-files'], values.errorLogsMaxFiles);
+          setIntFromStringInDoc(
+            doc,
+            prepareLogPath(doc, 'error-logs-max-files'),
+            values.errorLogsMaxFiles
+          );
         }
         if (dirtyFields.has('usageStatisticsEnabled')) {
           setBooleanInDoc(doc, ['usage-statistics-enabled'], values.usageStatisticsEnabled);
@@ -1831,7 +1857,7 @@ export function useVisualConfig() {
   return {
     visualValues,
     visualDirty,
-    /** 脏字段的叶值键集合（streaming 为点号叶），供 tab 脏点 / 头部计数消费。 */
+    /** Dirty leaf keys, including dotted streaming fields, for tab badges and the header count. */
     visualDirtyFields: dirtyFields as ReadonlySet<string>,
     visualParseError,
     visualValidationErrors,

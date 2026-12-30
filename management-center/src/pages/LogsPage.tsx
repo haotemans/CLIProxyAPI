@@ -27,6 +27,7 @@ import {
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useAuthStore, useConfigStore, useNotificationStore } from '@/stores';
+import { configApi } from '@/services/api/config';
 import { logsApi, type ErrorLogFile, type LogsQuery } from '@/services/api/logs';
 import { copyToClipboard } from '@/utils/clipboard';
 import { getErrorMessage } from '@/utils/helpers';
@@ -41,7 +42,7 @@ import { useLogFilters } from './hooks/useLogFilters';
 import { isNearBottom, useLogScroller } from './hooks/useLogScroller';
 import styles from './LogsPage.module.scss';
 
-// 初始只渲染最近 100 行，滚动到顶部再逐步加载更多（避免一次性渲染过多导致卡顿）
+// Render the last 100 lines first and reveal older lines on scroll.
 const INITIAL_DISPLAY_LINES = 100;
 const MAX_BUFFER_LINES = 10000;
 const LONG_PRESS_MS = 650;
@@ -142,10 +143,8 @@ export function LogsPage() {
   const managementKey = useAuthStore((state) => state.managementKey);
   const config = useConfigStore((state) => state.config);
   const requestLogEnabled = config?.requestLog ?? false;
-  const loggingToFileEnabled = config?.loggingToFile ?? false;
-  const cpaNeedsFileLogging = !loggingToFileEnabled;
-  const [fileLoggingRequired, setFileLoggingRequired] = useState(false);
-  const showFileLoggingRequired = cpaNeedsFileLogging || fileLoggingRequired;
+  const loggingToFileEnabled = config?.loggingToFile;
+  const [enablingFileLogging, setEnablingFileLogging] = useState(false);
 
   const [activeTab, setActiveTab] = useState<TabType>('logs');
   const [logState, setLogState] = useState<LogState>({ buffer: [], visibleFrom: 0 });
@@ -188,7 +187,7 @@ export function LogsPage() {
     fired: boolean;
   } | null>(null);
 
-  // 保存最新游标用于增量获取；新接口优先使用 cursor，旧接口继续使用 after。
+  // Prefer cursors for incremental reads, with after as a fallback for older servers.
   const logPositionRef = useRef<LogPosition>({});
 
   const resetLogPosition = () => {
@@ -213,9 +212,30 @@ export function LogsPage() {
   };
 
   const disableControls = connectionStatus !== 'connected';
-  const refreshDisabled = disableControls || loading || clearingLogs || cpaNeedsFileLogging;
-  const autoRefreshDisabled = disableControls || showFileLoggingRequired;
-  const clearDisabled = disableControls || clearingLogs || showFileLoggingRequired;
+  const refreshDisabled = disableControls || loading || clearingLogs;
+  const clearDisabled = disableControls || clearingLogs;
+
+  const enableFileLogging = async () => {
+    if (disableControls || enablingFileLogging) return;
+    const session = requests.session.capture();
+    setEnablingFileLogging(true);
+    try {
+      await configApi.updateLoggingToFile(true);
+      if (!requests.session.isCurrent(session)) return;
+      // Changing the store invalidates old reads and triggers a fresh log fetch.
+      useConfigStore.getState().updateConfigValue('logging-to-file', true);
+      showNotification(t('logs.file_logging_enabled'), 'success');
+    } catch (err: unknown) {
+      if (!requests.session.isCurrent(session)) return;
+      const message = getErrorMessage(err);
+      showNotification(
+        `${t('notification.update_failed')}${message ? `: ${message}` : ''}`,
+        'error'
+      );
+    } finally {
+      if (requests.session.isCurrent(session)) setEnablingFileLogging(false);
+    }
+  };
 
   async function loadLogs(incremental = false) {
     // Queued reloads must read live context, not the render that started the old request.
@@ -224,16 +244,8 @@ export function LogsPage() {
       return;
     }
 
-    if (!useConfigStore.getState().config?.loggingToFile) {
-      if (!incremental) {
-        resetLogPosition();
-        setFileLoggingRequired(false);
-        setLogState({ buffer: [], visibleFrom: 0 });
-        setError('');
-        setLoading(false);
-      }
-      return;
-    }
+    const currentConfig = useConfigStore.getState().config;
+    if (!currentConfig || currentConfig.loggingToFile === false) return;
 
     const request = requests.logs.startRead(incremental);
     if (request === null) return;
@@ -252,8 +264,6 @@ export function LogsPage() {
       const params = buildLogsQuery(incremental, logPositionRef.current);
       const data = await logsApi.fetchLogs(params);
       if (!requests.logs.isCurrent(request)) return;
-      setFileLoggingRequired(false);
-
       updateLogPosition(data, incremental);
 
       const newLines = Array.isArray(data.lines) ? data.lines : [];
@@ -263,7 +273,7 @@ export function LogsPage() {
         const visibleFrom = Math.max(buffer.length - INITIAL_DISPLAY_LINES, 0);
         setLogState({ buffer, visibleFrom });
       } else if (incremental && newLines.length > 0) {
-        // 增量更新：追加新日志并限制缓冲区大小（避免内存与渲染膨胀）
+        // Bound the buffer when appending new lines.
         setLogState((prev) => {
           const prevRenderedCount = prev.buffer.length - prev.visibleFrom;
           const combined = mergeIncrementalLines(prev.buffer, newLines);
@@ -271,7 +281,7 @@ export function LogsPage() {
           const buffer = dropCount > 0 ? combined.slice(dropCount) : combined;
           let visibleFrom = Math.max(prev.visibleFrom - dropCount, 0);
 
-          // 若用户停留在底部（跟随最新日志），则保持“渲染窗口”大小不变，避免无限增长
+          // Keep the rendered window at a fixed size while following the tail.
           if (stickToBottom) {
             visibleFrom = Math.max(buffer.length - prevRenderedCount, 0);
           }
@@ -279,23 +289,18 @@ export function LogsPage() {
           return { buffer, visibleFrom };
         });
       } else if (!incremental) {
-        // 全量加载：默认只渲染最后 100 行，向上滚动再展开更多
+        // Start a full reload at the tail.
         const buffer = newLines.slice(-MAX_BUFFER_LINES);
         const visibleFrom = Math.max(buffer.length - INITIAL_DISPLAY_LINES, 0);
         setLogState({ buffer, visibleFrom });
       }
     } catch (err: unknown) {
       if (!requests.logs.isCurrent(request)) return;
-      console.error('Failed to load logs:', err);
       if (isLoggingToFileDisabledError(err)) {
-        if (!incremental) {
-          resetLogPosition();
-          setFileLoggingRequired(true);
-          setLogState({ buffer: [], visibleFrom: 0 });
-          setError('');
-        }
+        useConfigStore.getState().updateConfigValue('logging-to-file', false);
         return;
       }
+      console.error('Failed to load logs:', err);
       if (!incremental) {
         setError(getErrorMessage(err) || t('logs.load_error'));
       }
@@ -310,14 +315,7 @@ export function LogsPage() {
   useHeaderRefresh(() => loadLogs(false));
 
   const clearLogs = async () => {
-    if (cpaNeedsFileLogging) {
-      showNotification(t('logs.cpa_file_logging_required'), 'warning');
-      return;
-    }
-    if (fileLoggingRequired) {
-      showNotification(t('logs.file_logging_required'), 'warning');
-      return;
-    }
+    if (!loggingToFileEnabled) return;
     const session = requests.session.capture();
     showConfirmation({
       title: t('logs.clear_confirm_title', { defaultValue: 'Clear Logs' }),
@@ -339,7 +337,6 @@ export function LogsPage() {
           if (!requests.logs.isCurrent(request)) return;
           setLogState({ buffer: [], visibleFrom: 0 });
           resetLogPosition();
-          setFileLoggingRequired(false);
           showNotification(t('logs.clear_success'), 'success');
         } catch (err: unknown) {
           if (!requests.logs.isCurrent(request)) return;
@@ -377,7 +374,7 @@ export function LogsPage() {
     try {
       const res = await logsApi.fetchErrorLogs();
       if (!requests.errors.isCurrent(request)) return;
-      // API 返回 { files: [...] }
+      // The API returns { files: [...] }.
       setErrorLogs(Array.isArray(res.files) ? res.files : []);
     } catch (err: unknown) {
       if (!requests.errors.isCurrent(request)) return;
@@ -456,7 +453,7 @@ export function LogsPage() {
       setLoading(false);
       setClearingLogs(false);
       setError('');
-      setFileLoggingRequired(false);
+      setFullscreenLogs(false);
     };
     const resetErrors = () => {
       requests.errors.invalidate();
@@ -483,6 +480,7 @@ export function LogsPage() {
       )
         return;
       invalidateSession();
+      setEnablingFileLogging(false);
       resetLogs();
       resetErrors();
       dispatchErrorLogViewer({ type: 'close' });
@@ -503,7 +501,6 @@ export function LogsPage() {
   useEffect(() => {
     if (connectionStatus === 'connected') {
       resetLogPosition();
-      setFileLoggingRequired(false);
       loadLogs(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -517,7 +514,7 @@ export function LogsPage() {
   }, [activeTab, connectionStatus, apiBase, managementKey, requestLogEnabled]);
 
   useEffect(() => {
-    if (!autoRefresh || connectionStatus !== 'connected' || showFileLoggingRequired) {
+    if (!autoRefresh || connectionStatus !== 'connected' || !loggingToFileEnabled) {
       return;
     }
     const id = window.setInterval(() => {
@@ -525,7 +522,7 @@ export function LogsPage() {
     }, 8000);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoRefresh, connectionStatus, showFileLoggingRequired]);
+  }, [autoRefresh, connectionStatus, loggingToFileEnabled]);
 
   const visibleLines = useMemo(
     () => logState.buffer.slice(logState.visibleFrom),
@@ -744,21 +741,29 @@ export function LogsPage() {
       </div>
 
       <div className={styles.content}>
-        {activeTab === 'logs' && (
+        {activeTab === 'logs' && loggingToFileEnabled === false && (
+          <div className={styles.fileLoggingPrompt}>
+            <EmptyState
+              title={t('logs.file_logging_required_title')}
+              description={t('logs.file_logging_required_desc')}
+              action={
+                <Button
+                  onClick={enableFileLogging}
+                  loading={enablingFileLogging}
+                  disabled={disableControls}
+                >
+                  {t('logs.enable_file_logging')}
+                </Button>
+              }
+            />
+          </div>
+        )}
+        {activeTab === 'logs' && loggingToFileEnabled !== false && (
           <Card
             className={[styles.logCard, fullscreenLogs ? styles.logCardFullscreen : '']
               .filter(Boolean)
               .join(' ')}
           >
-            {showFileLoggingRequired && (
-              <div className="status-badge warning">
-                {t(
-                  cpaNeedsFileLogging
-                    ? 'logs.cpa_file_logging_required'
-                    : 'logs.file_logging_required'
-                )}
-              </div>
-            )}
             {error && <div className="error-box">{error}</div>}
 
             <div className={styles.filters}>
@@ -947,7 +952,7 @@ export function LogsPage() {
                 <ToggleSwitch
                   checked={autoRefresh}
                   onChange={(value) => setAutoRefresh(value)}
-                  disabled={autoRefreshDisabled}
+                  disabled={disableControls}
                   label={
                     <span className={styles.switchLabel}>
                       <IconTimer size={16} />
@@ -1133,19 +1138,6 @@ export function LogsPage() {
               <EmptyState
                 title={t('logs.search_empty_title')}
                 description={t('logs.search_empty_desc')}
-              />
-            ) : showFileLoggingRequired ? (
-              <EmptyState
-                title={t(
-                  cpaNeedsFileLogging
-                    ? 'logs.cpa_file_logging_required_title'
-                    : 'logs.file_logging_required_title'
-                )}
-                description={t(
-                  cpaNeedsFileLogging
-                    ? 'logs.cpa_file_logging_required_desc'
-                    : 'logs.file_logging_required_desc'
-                )}
               />
             ) : (
               <EmptyState title={t('logs.empty_title')} description={t('logs.empty_desc')} />

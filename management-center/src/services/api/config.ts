@@ -1,5 +1,5 @@
 /**
- * 配置相关 API
+ * Configuration API
  */
 
 import { apiClient } from './client';
@@ -8,15 +8,14 @@ import { normalizeConfigResponse } from './transformers';
 
 export const configApi = {
   /**
-   * 获取配置（会进行字段规范化）
+   * Fetch and normalize the runtime configuration.
    */
   async getConfig(): Promise<Config> {
     const raw = await apiClient.get('/config');
     return normalizeConfigResponse(raw);
   },
 
-  /**
-   * 请求日志开关
-   */
+  updateLoggingToFile: (enabled: boolean) => apiClient.put('/logging-to-file', { value: enabled }),
+
   updateRequestLog: (enabled: boolean) => apiClient.put('/request-log', { value: enabled }),
 };

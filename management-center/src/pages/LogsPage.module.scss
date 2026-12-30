@@ -70,6 +70,23 @@
   }
 }
 
+.fileLoggingPrompt {
+  :global(.empty-action) {
+    flex-shrink: 0;
+  }
+
+  @include mobile {
+    :global(.empty-state) {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    :global(.btn) {
+      width: 100%;
+    }
+  }
+}
+
 .logCard {
   display: flex;
   flex-direction: column;
