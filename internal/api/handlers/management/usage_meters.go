@@ -15,8 +15,8 @@ const (
 	maxUsageRangeMS = 366 * 24 * time.Hour
 )
 
-// parseUsageWindow decodes the from/to window (unix milliseconds, seconds, or
-// RFC3339). Defaults: last 24h when both empty; single-sided allowed.
+// parseUsageWindow decodes Unix seconds, milliseconds, microseconds, RFC3339,
+// or date strings. Defaults to the last 24h when both bounds are empty.
 func parseUsageWindow(c *gin.Context) (fromMS, toMS int64, ok bool) {
 	from := parseUsageTime(strings.TrimSpace(c.Query("from")))
 	to := parseUsageTime(strings.TrimSpace(c.Query("to")))
@@ -43,10 +43,10 @@ func parseUsageTime(value string) int64 {
 	}
 	if number, err := strconv.ParseInt(value, 10, 64); err == nil {
 		switch {
-		case number > 1_000_000_000_000:
-			// microseconds → ms (defend against common caller slip)
+		// Leave 13-digit Date.now() values in milliseconds, like usage_events.ts_ms.
+		case number >= 100_000_000_000_000:
 			return number / 1000
-		case number > 100_000_000_000:
+		case number >= 100_000_000_000:
 			return number
 		case number > 0:
 			// seconds → ms

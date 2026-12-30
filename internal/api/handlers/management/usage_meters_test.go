@@ -2,7 +2,6 @@ package management
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/gin-gonic/gin"
 	kiroauth "github.com/router-for-me/CLIProxyAPI/v8/internal/auth/kiro"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/usagestats"
@@ -130,6 +130,52 @@ func TestUsageMetersSummaryAndSeries(t *testing.T) {
 	}
 }
 
+func TestUsageMetersAuthFileSummaryWithPanelWindow(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	restore := usagestats.SetGlobalForTest(setupUsageMetersRecorder(t))
+	defer restore()
+	router := gin.New()
+	router.GET("/usage-meters/summary", (&Handler{}).GetUsageMetersSummary)
+
+	// The credential cards send a 365-day window in JavaScript milliseconds.
+	now := time.Now()
+	target := fmt.Sprintf("/usage-meters/summary?group_by=auth_file&from=%d&to=%d",
+		now.Add(-365*24*time.Hour).UnixMilli(), now.UnixMilli())
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("summary status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var summary summaryPayload
+	if err := json.Unmarshal(rec.Body.Bytes(), &summary); err != nil {
+		t.Fatal(err)
+	}
+	tokens := make(map[string]int64)
+	for _, row := range summary.Rows {
+		tokens[row.Key] = row.TotalTokens
+	}
+	if len(summary.Rows) != 2 || tokens["a.json"] != 150 || tokens["k.json"] != 220 {
+		t.Fatalf("unexpected per-credential token totals: %+v", summary.Rows)
+	}
+}
+
+func TestParseUsageTimeUnits(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  int64
+	}{
+		{"1735689600", 1735689600000},
+		{"1735689600123", 1735689600123},
+		{"1735689600123456", 1735689600123},
+		{"2025-01-01T00:00:00.123Z", 1735689600123},
+		{"2025-01-01", 1735689600000},
+	} {
+		if got := parseUsageTime(tc.value); got != tc.want {
+			t.Errorf("parseUsageTime(%q) = %d, want %d", tc.value, got, tc.want)
+		}
+	}
+}
+
 func TestUsageMetersDisabledReturnsEmpty(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	restore := usagestats.SetGlobalForTest(nil)
@@ -160,6 +206,21 @@ func TestParseUsageWindowBounds(t *testing.T) {
 	_, _, ok := parseUsageWindow(ctx)
 	if !ok {
 		t.Fatal("garbage-from parses laxly, must not reject")
+	}
+
+	const from = 1735689600000
+	const limit = from + 366*24*60*60*1000
+	for _, to := range []int64{limit, limit + 1} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, fmt.Sprintf("/x?from=%d&to=%d", from, to), nil)
+		gotFrom, gotTo, valid := parseUsageWindow(c)
+		if to == limit {
+			if !valid || gotFrom != from || gotTo != to {
+				t.Fatalf("366-day window = (%d, %d, %t)", gotFrom, gotTo, valid)
+			}
+		} else if valid || c.Writer.Status() != http.StatusBadRequest {
+			t.Fatal("a millisecond window longer than 366 days must be rejected")
+		}
 	}
 }
 
